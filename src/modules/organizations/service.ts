@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import { getDb, hasDatabaseUrl } from "@/db";
 import { DEFAULT_PLANS_CATALOG, type PlanCatalogItem } from "@/db/plans-catalog";
 import {
@@ -306,5 +306,227 @@ export async function updateOrganization(params: {
   });
 
   return updated!;
+}
+
+export interface OrganizationSubscriptionAccess {
+  allowed: boolean;
+  reason: "active" | "trial" | "trial_expired" | "payment_required";
+  status: "trial" | "active" | "past_due" | "cancelled" | "suspended";
+  planSlug: string;
+  planName: string;
+  priceCents: number;
+  paymentUrl: string;
+  trialEndsAtIso: string | null;
+  daysRemaining: number;
+}
+
+const TRIAL_DURATION_DAYS = 14;
+
+/**
+ * Checks whether an organization can access the dashboard.
+ * During the 14-day trial (days 1..14), access is allowed.
+ * Starting on day 15 (now > trialEndsAt), access is blocked until subscription is active.
+ */
+export async function getOrganizationSubscriptionAccess(
+  organizationId: string
+): Promise<OrganizationSubscriptionAccess> {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      subId: subscriptions.id,
+      status: subscriptions.status,
+      trialEndsAt: subscriptions.trialEndsAt,
+      currentPeriodEnd: subscriptions.currentPeriodEnd,
+      createdAt: subscriptions.createdAt,
+      planSlug: plans.slug,
+      planName: plans.name,
+      priceCents: plans.priceCents,
+    })
+    .from(subscriptions)
+    .innerJoin(plans, eq(subscriptions.planId, plans.id))
+    .where(eq(subscriptions.organizationId, organizationId))
+    .orderBy(desc(subscriptions.createdAt))
+    .limit(1);
+
+  const fallbackPlan = DEFAULT_PLANS_CATALOG[2]!; // profissional
+
+  if (!row) {
+    return {
+      allowed: false,
+      reason: "payment_required",
+      status: "past_due",
+      planSlug: fallbackPlan.slug,
+      planName: fallbackPlan.name,
+      priceCents: fallbackPlan.priceCents,
+      paymentUrl: fallbackPlan.paymentUrl,
+      trialEndsAtIso: null,
+      daysRemaining: 0,
+    };
+  }
+
+  const catalogMatch =
+    DEFAULT_PLANS_CATALOG.find((p) => p.slug === row.planSlug) ?? fallbackPlan;
+
+  const nowMs = Date.now();
+
+  if (row.status === "active") {
+    const periodExpired =
+      row.currentPeriodEnd !== null && row.currentPeriodEnd.getTime() < nowMs;
+    if (!periodExpired) {
+      return {
+        allowed: true,
+        reason: "active",
+        status: "active",
+        planSlug: row.planSlug,
+        planName: row.planName,
+        priceCents: row.priceCents,
+        paymentUrl: catalogMatch.paymentUrl,
+        trialEndsAtIso: row.trialEndsAt ? row.trialEndsAt.toISOString() : null,
+        daysRemaining: 0,
+      };
+    }
+
+    return {
+      allowed: false,
+      reason: "payment_required",
+      status: "past_due",
+      planSlug: row.planSlug,
+      planName: row.planName,
+      priceCents: row.priceCents,
+      paymentUrl: catalogMatch.paymentUrl,
+      trialEndsAtIso: row.trialEndsAt ? row.trialEndsAt.toISOString() : null,
+      daysRemaining: 0,
+    };
+  }
+
+  if (row.status === "trial") {
+    const effectiveTrialEnd =
+      row.trialEndsAt ??
+      new Date(row.createdAt.getTime() + TRIAL_DURATION_DAYS * 24 * 60 * 60_000);
+    const diffMs = effectiveTrialEnd.getTime() - nowMs;
+
+    if (diffMs > 0) {
+      const daysRemaining = Math.max(1, Math.ceil(diffMs / (24 * 60 * 60_000)));
+      return {
+        allowed: true,
+        reason: "trial",
+        status: "trial",
+        planSlug: row.planSlug,
+        planName: row.planName,
+        priceCents: row.priceCents,
+        paymentUrl: catalogMatch.paymentUrl,
+        trialEndsAtIso: effectiveTrialEnd.toISOString(),
+        daysRemaining,
+      };
+    }
+
+    return {
+      allowed: false,
+      reason: "trial_expired",
+      status: "trial",
+      planSlug: row.planSlug,
+      planName: row.planName,
+      priceCents: row.priceCents,
+      paymentUrl: catalogMatch.paymentUrl,
+      trialEndsAtIso: effectiveTrialEnd.toISOString(),
+      daysRemaining: 0,
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: "payment_required",
+    status: row.status,
+    planSlug: row.planSlug,
+    planName: row.planName,
+    priceCents: row.priceCents,
+    paymentUrl: catalogMatch.paymentUrl,
+    trialEndsAtIso: row.trialEndsAt ? row.trialEndsAt.toISOString() : null,
+    daysRemaining: 0,
+  };
+}
+
+export async function updateOrganizationSelectedPlan(params: {
+  organizationId: string;
+  actorUserId: string;
+  planSlug: string;
+}) {
+  const db = getDb();
+  const { organizationId, actorUserId, planSlug } = params;
+
+  let [selectedPlan] = await db
+    .select()
+    .from(plans)
+    .where(eq(plans.slug, planSlug))
+    .limit(1);
+
+  if (!selectedPlan) {
+    const catalogPlan =
+      DEFAULT_PLANS_CATALOG.find((p) => p.slug === planSlug) ??
+      DEFAULT_PLANS_CATALOG[0]!;
+    const [inserted] = await db
+      .insert(plans)
+      .values({
+        slug: catalogPlan.slug,
+        name: catalogPlan.name,
+        description: catalogPlan.description,
+        priceCents: catalogPlan.priceCents,
+        referencePriceCents: catalogPlan.referencePriceCents,
+        maxProfessionals: catalogPlan.maxProfessionals,
+        storageLimitMb: catalogPlan.storageLimitMb,
+        isPopular: catalogPlan.isPopular,
+        badgeText: catalogPlan.badgeText,
+        features: catalogPlan.features,
+        limits: catalogPlan.limits,
+        sortOrder: catalogPlan.sortOrder,
+        isActive: true,
+      })
+      .returning();
+    selectedPlan = inserted!;
+  }
+
+  const [existingSub] = await db
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(eq(subscriptions.organizationId, organizationId))
+    .orderBy(desc(subscriptions.createdAt))
+    .limit(1);
+
+  if (existingSub) {
+    await db
+      .update(subscriptions)
+      .set({ planId: selectedPlan.id, updatedAt: new Date() })
+      .where(eq(subscriptions.id, existingSub.id));
+  } else {
+    const trialEndsAt = new Date();
+    trialEndsAt.setDate(trialEndsAt.getDate() + TRIAL_DURATION_DAYS);
+    await db.insert(subscriptions).values({
+      organizationId,
+      planId: selectedPlan.id,
+      status: "trial",
+      trialEndsAt,
+      currentPeriodStart: new Date(),
+      currentPeriodEnd: trialEndsAt,
+    });
+  }
+
+  const catalogMatch =
+    DEFAULT_PLANS_CATALOG.find((p) => p.slug === selectedPlan.slug) ??
+    DEFAULT_PLANS_CATALOG[0]!;
+
+  await logAudit({
+    organizationId,
+    actorUserId,
+    action: "subscription.plan_selected",
+    resourceType: "subscription",
+    resourceId: existingSub?.id ?? organizationId,
+    metadata: { planSlug: selectedPlan.slug },
+  });
+
+  return {
+    planSlug: selectedPlan.slug,
+    planName: selectedPlan.name,
+    paymentUrl: catalogMatch.paymentUrl,
+  };
 }
 

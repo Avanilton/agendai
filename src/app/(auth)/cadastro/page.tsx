@@ -67,7 +67,7 @@ function SignUpForm() {
         return;
       }
 
-      toast.success("Conta criada! Agora configure sua empresa.");
+      toast.success("Conta criada! Agora selecione seu plano para seguir ao pagamento.");
       router.push(`/onboarding?plano=${encodeURIComponent(selectedPlan)}`);
       router.refresh();
     } catch {
@@ -79,9 +79,9 @@ function SignUpForm() {
   return (
     <Card className="shadow-md">
       <CardHeader className="space-y-1">
-        <CardTitle className="text-2xl">Criar conta gratuita</CardTitle>
+        <CardTitle className="text-2xl">Criar sua conta</CardTitle>
         <CardDescription>
-          Comece com 14 dias gratuitos e organize seu negócio no Agendai.
+          Passo 1 de 3: faça seu cadastro. Em seguida, escolha seu plano, realize o pagamento e aproveite 14 dias de teste no Agendai.
         </CardDescription>
       </CardHeader>
       <CardContent>

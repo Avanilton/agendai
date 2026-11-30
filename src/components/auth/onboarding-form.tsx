@@ -70,21 +70,20 @@ export function OnboardingForm({
       return;
     }
 
-    toast.success("Empresa configurada com sucesso! Bem-vindo ao Agendai.");
-    router.push("/app");
+    toast.success("Empresa configurada! Agora conclua o pagamento do plano selecionado.");
+    router.push(`/pagamento?plano=${encodeURIComponent(planSlug)}`);
     router.refresh();
   }
 
   return (
     <Card className="w-full max-w-2xl shadow-lg">
       <CardHeader>
-        <Badge className="w-fit">Passo único • Configuração inicial</Badge>
+        <Badge className="w-fit">Passo 2 de 3 • Empresa e Seleção do Plano</Badge>
         <CardTitle className="mt-2 text-2xl">
           Olá, {userName.split(" ")[0]}! Vamos configurar sua empresa
         </CardTitle>
         <CardDescription>
-          Esses dados criam seu ambiente multi-tenant isolado, seus perfis de
-          permissão e o endereço da sua página de agendamento online.
+          Preencha os dados da sua empresa e selecione o plano desejado para seguir para o pagamento e iniciar seus 14 dias de teste.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -153,7 +152,7 @@ export function OnboardingForm({
           </div>
 
           <div className="space-y-2.5">
-            <Label>Plano inicial (14 dias gratuitos, sem cobrança agora)</Label>
+            <Label>Selecione seu plano (14 dias de teste após o pagamento)</Label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {plans.map((plan) => {
                 const selected = plan.slug === planSlug;
@@ -199,7 +198,7 @@ export function OnboardingForm({
             ) : (
               <Building2 className="h-4 w-4" />
             )}
-            {loading ? "Preparando ambiente..." : "Concluir e acessar painel"}
+            {loading ? "Preparando ambiente..." : "Continuar para o pagamento"}
           </Button>
         </form>
       </CardContent>

@@ -5,7 +5,9 @@ import { headers } from "next/headers";
 import {
   getAuthenticatedSession,
   requirePermission,
+  requireTenantContext,
 } from "@/lib/tenant/context";
+import { DEFAULT_PLANS_CATALOG } from "@/db/plans-catalog";
 import {
   onboardingOrganizationSchema,
   updateOrganizationSchema,
@@ -14,6 +16,7 @@ import {
   createOrganizationForUser,
   recordUserConsents,
   updateOrganization,
+  updateOrganizationSelectedPlan,
 } from "./service";
 
 export interface ActionResult<T = undefined> {
@@ -24,7 +27,14 @@ export interface ActionResult<T = undefined> {
 
 export async function completeOnboardingAction(
   rawInput: unknown
-): Promise<ActionResult<{ organizationId: string; slug: string }>> {
+): Promise<
+  ActionResult<{
+    organizationId: string;
+    slug: string;
+    planSlug: string;
+    paymentUrl: string;
+  }>
+> {
   const sessionData = await getAuthenticatedSession();
   if (!sessionData?.user || !sessionData?.session) {
     return {
@@ -63,11 +73,17 @@ export async function completeOnboardingAction(
       userAgent,
     });
 
+    const catalogPlan =
+      DEFAULT_PLANS_CATALOG.find((p) => p.slug === parsed.data.planSlug) ??
+      DEFAULT_PLANS_CATALOG[2]!;
+
     return {
       success: true,
       data: {
         organizationId: org.id,
         slug: org.slug,
+        planSlug: catalogPlan.slug,
+        paymentUrl: catalogPlan.paymentUrl,
       },
     };
   } catch (error) {
@@ -77,6 +93,30 @@ export async function completeOnboardingAction(
         error instanceof Error
           ? error.message
           : "Erro ao criar empresa. Tente novamente.",
+    };
+  }
+}
+
+export async function selectOrganizationPlanAction(
+  planSlug: string
+): Promise<ActionResult<{ planSlug: string; planName: string; paymentUrl: string }>> {
+  try {
+    const ctx = await requireTenantContext();
+    const res = await updateOrganizationSelectedPlan({
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.userId,
+      planSlug,
+    });
+    revalidatePath("/pagamento");
+    revalidatePath("/assinatura-expirada");
+    return { success: true, data: res };
+  } catch (error) {
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Erro ao selecionar plano.",
     };
   }
 }

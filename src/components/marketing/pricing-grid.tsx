@@ -82,25 +82,14 @@ export function PricingGrid({ plans }: PricingGridProps) {
                 className="w-full"
                 asChild
               >
-                <a
-                  href={plan.paymentUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <CreditCard className="h-4 w-4" />
-                  Assinar agora
-                </a>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                asChild
-              >
                 <Link href={`/cadastro?plano=${plan.slug}`}>
-                  Testar grátis por 14 dias
+                  <CreditCard className="h-4 w-4" />
+                  Selecionar plano
                 </Link>
               </Button>
+              <p className="text-center text-[11px] text-[#64748B]">
+                Cadastre-se primeiro • 14 dias de teste inclusos
+              </p>
             </div>
           </div>
         );
