@@ -27,7 +27,8 @@ function SignUpForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [acceptedLgpd, setAcceptedLgpd] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -43,9 +44,9 @@ function SignUpForm() {
       return;
     }
 
-    if (!acceptedLgpd) {
+    if (!acceptedTerms || !acceptedPrivacy) {
       toast.error(
-        "Você precisa aceitar os Termos de Uso e a Política de Privacidade (LGPD)."
+        "Você precisa concordar com os Termos de Uso e confirmar ciência da Política de Privacidade (LGPD)."
       );
       return;
     }
@@ -140,30 +141,57 @@ function SignUpForm() {
             </div>
           </div>
 
-          <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F5F7FA] p-3 text-xs text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={acceptedLgpd}
-              onChange={(e) => setAcceptedLgpd(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
-              required
-            />
-            <span>
-              Concordo com os{" "}
-              <Link href="/termos" className="font-semibold text-[#2563EB] hover:underline">
-                Termos de Uso
-              </Link>
-              ,{" "}
-              <Link href="/privacidade" className="font-semibold text-[#2563EB] hover:underline">
-                Política de Privacidade
-              </Link>{" "}
-              e tratamento de dados conforme a{" "}
-              <Link href="/lgpd" className="font-semibold text-[#2563EB] hover:underline">
-                LGPD
-              </Link>
-              .
-            </span>
-          </label>
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-[#F5F7FA] p-3 text-xs text-slate-700">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
+                required
+              />
+              <span>
+                Li e concordo com os{" "}
+                <Link
+                  href="/termos"
+                  target="_blank"
+                  className="font-semibold text-[#2563EB] hover:underline"
+                >
+                  Termos de Uso do Agendai
+                </Link>{" "}
+                (Versão 2.0).
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedPrivacy}
+                onChange={(e) => setAcceptedPrivacy(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
+                required
+              />
+              <span>
+                Estou ciente da{" "}
+                <Link
+                  href="/privacidade"
+                  target="_blank"
+                  className="font-semibold text-[#2563EB] hover:underline"
+                >
+                  Política de Privacidade
+                </Link>{" "}
+                e de como meus dados pessoais são tratados conforme a{" "}
+                <Link
+                  href="/lgpd"
+                  target="_blank"
+                  className="font-semibold text-[#2563EB] hover:underline"
+                >
+                  LGPD
+                </Link>{" "}
+                (Versão 2.0).
+              </span>
+            </label>
+          </div>
 
           <Button type="submit" size="lg" className="w-full" disabled={loading}>
             {loading ? (

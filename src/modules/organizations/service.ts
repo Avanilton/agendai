@@ -243,7 +243,7 @@ export async function recordUserConsents(params: {
       userId: params.userId,
       organizationId: params.organizationId ?? null,
       consentType,
-      version: "1.0.0",
+      version: "2.0",
       ipAddress: params.ipAddress ?? null,
       userAgent: params.userAgent ?? null,
     }))
