@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, Loader2, Pencil, Plus, Scissors, Trash2 } from "lucide-react";
+import { Clock, Loader2, Pencil, Plus, Scissors, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   createServiceAction,
@@ -16,6 +16,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+
+const PAGE_SIZE = 10;
 
 export interface ServiceRow {
   id: string;
@@ -56,10 +59,37 @@ export function ServicesManager({
   canWrite,
 }: ServicesManagerProps) {
   const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+
+  const filteredServices = useMemo(() => {
+    const q = search
+      .trim()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (!q) return initialServices;
+    return initialServices.filter((svc) => {
+      const hay = [svc.name, svc.category, svc.description]
+        .filter(Boolean)
+        .join(" ")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [initialServices, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredServices.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedServices = useMemo(
+    () => filteredServices.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredServices, safePage]
+  );
 
   function openCreate() {
     setEditingId(null);
@@ -124,7 +154,19 @@ export function ServicesManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Buscar serviço por nome ou categoria..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="pl-9"
+          />
+        </div>
         {canWrite && (
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
@@ -133,7 +175,7 @@ export function ServicesManager({
         )}
       </div>
 
-      {initialServices.length === 0 ? (
+      {filteredServices.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center py-12 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF2FF] text-[#2563EB]">
@@ -154,8 +196,9 @@ export function ServicesManager({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {initialServices.map((svc) => (
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {paginatedServices.map((svc) => (
             <Card key={svc.id}>
               <CardContent className="p-5 space-y-3">
                 <div className="flex items-start justify-between gap-2">
@@ -210,8 +253,16 @@ export function ServicesManager({
                 )}
               </CardContent>
             </Card>
-          ))}
-        </div>
+            ))}
+          </div>
+
+          <PaginationBar
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            totalItems={filteredServices.length}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       <Modal

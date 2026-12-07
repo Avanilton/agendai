@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Loader2, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   createProductAction,
@@ -17,6 +17,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+
+const PAGE_SIZE = 10;
 
 export interface ProductRow {
   id: string;
@@ -60,10 +63,37 @@ export function ProductsManager({
   canWrite,
 }: ProductsManagerProps) {
   const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+
+  const filteredProducts = useMemo(() => {
+    const q = search
+      .trim()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (!q) return initialProducts;
+    return initialProducts.filter((prod) => {
+      const hay = [prod.name, prod.sku, prod.barcode, prod.category, prod.supplierName]
+        .filter(Boolean)
+        .join(" ")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [initialProducts, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedProducts = useMemo(
+    () => filteredProducts.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredProducts, safePage]
+  );
 
   const liveMargin = calculateMarginPercent(
     Math.round(form.costReais * 100),
@@ -125,7 +155,19 @@ export function ProductsManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Buscar produto por nome, SKU ou categoria..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="pl-9"
+          />
+        </div>
         {canWrite && (
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
@@ -134,7 +176,7 @@ export function ProductsManager({
         )}
       </div>
 
-      {initialProducts.length === 0 ? (
+      {filteredProducts.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center py-12 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF2FF] text-[#2563EB]">
@@ -155,8 +197,9 @@ export function ProductsManager({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {initialProducts.map((prod) => {
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {paginatedProducts.map((prod) => {
             const margin = calculateMarginPercent(prod.costCents, prod.priceCents);
             const lowStock = prod.stockQuantity <= prod.minStockQuantity;
             return (
@@ -221,7 +264,15 @@ export function ProductsManager({
               </Card>
             );
           })}
-        </div>
+          </div>
+
+          <PaginationBar
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            totalItems={filteredProducts.length}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       <Modal

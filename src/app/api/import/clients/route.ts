@@ -5,6 +5,7 @@ import { clients } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant/context";
 import { logAudit } from "@/lib/security/audit";
 import {
+  decodeCsvBuffer,
   normalizeDateToIso,
   parseClientsImportCsv,
 } from "@/lib/import/parsers";
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const text = await file.text();
+    const text = decodeCsvBuffer(await file.arrayBuffer());
     const parsedRows = parseClientsImportCsv(text);
 
     if (parsedRows.length === 0) {
@@ -79,6 +80,7 @@ export async function POST(request: NextRequest) {
     let importedCount = 0;
     let skippedDuplicates = 0;
     const now = new Date();
+    const rowsToInsert: (typeof clients.$inferInsert)[] = [];
 
     for (const row of validRows) {
       if (row.cpf && existingCpfs.has(row.cpf)) {
@@ -97,7 +99,7 @@ export async function POST(request: NextRequest) {
         ? new Date(`${parsedImportIso}T12:00:00-03:00`)
         : now;
 
-      await db.insert(clients).values({
+      rowsToInsert.push({
         organizationId: ctx.organizationId,
         clientCode: row.clientCode || null,
         name: row.name,
@@ -121,6 +123,12 @@ export async function POST(request: NextRequest) {
       if (row.cpf) existingCpfs.add(row.cpf);
       if (row.email) existingEmails.add(row.email);
       importedCount++;
+    }
+
+    const CHUNK_SIZE = 100;
+    for (let i = 0; i < rowsToInsert.length; i += CHUNK_SIZE) {
+      const chunk = rowsToInsert.slice(i, i + CHUNK_SIZE);
+      await db.insert(clients).values(chunk);
     }
 
     await logAudit({

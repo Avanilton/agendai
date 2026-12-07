@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/security/audit";
 import { ensureFinancialDefaults } from "@/modules/financial/service";
 import { extractTextFromPdfBuffer } from "@/lib/import/pdf-text-extractor";
 import {
+  decodeCsvBuffer,
   parseFinancialImportCsv,
   parseFinancialImportPdfText,
   type ParsedFinancialRow,
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest) {
         );
       }
     } else {
-      const text = await file.text();
+      const text = decodeCsvBuffer(await file.arrayBuffer());
       parsedRows = parseFinancialImportCsv(text, defaultType);
       if (parsedRows.length === 0) {
         return NextResponse.json(
@@ -115,28 +116,31 @@ export async function POST(request: NextRequest) {
     }
 
     const now = new Date();
-    let importedCount = 0;
+    const rowsToInsert = validRows.map((row) => ({
+      organizationId: ctx.organizationId,
+      type: row.type,
+      description: row.description,
+      amountCents: row.amountCents,
+      discountCents: 0,
+      interestCents: 0,
+      fineCents: 0,
+      paidAmountCents: row.status === "paid" ? row.amountCents : 0,
+      status: row.status,
+      paymentMethod: row.paymentMethod,
+      dueDate: row.dueDate,
+      paidAt: row.status === "paid" ? now : null,
+      accountId: account.id,
+      notes: row.notes || (isPdf ? "Importado via PDF" : "Importado via CSV"),
+      createdByUserId: ctx.userId,
+    }));
 
-    for (const row of validRows) {
-      await db.insert(financialTransactions).values({
-        organizationId: ctx.organizationId,
-        type: row.type,
-        description: row.description,
-        amountCents: row.amountCents,
-        discountCents: 0,
-        interestCents: 0,
-        fineCents: 0,
-        paidAmountCents: row.status === "paid" ? row.amountCents : 0,
-        status: row.status,
-        paymentMethod: row.paymentMethod,
-        dueDate: row.dueDate,
-        paidAt: row.status === "paid" ? now : null,
-        accountId: account.id,
-        notes: row.notes || (isPdf ? "Importado via PDF" : "Importado via CSV"),
-        createdByUserId: ctx.userId,
-      });
-      importedCount++;
+    const CHUNK_SIZE = 100;
+    for (let i = 0; i < rowsToInsert.length; i += CHUNK_SIZE) {
+      await db
+        .insert(financialTransactions)
+        .values(rowsToInsert.slice(i, i + CHUNK_SIZE));
     }
+    const importedCount = rowsToInsert.length;
 
     await logAudit({
       organizationId: ctx.organizationId,

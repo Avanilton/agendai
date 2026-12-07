@@ -38,6 +38,24 @@ export interface ParsedFinancialRow {
 }
 
 /**
+ * Decodes a CSV binary buffer as UTF-8, automatically falling back to Windows-1252
+ * (ISO-8859-1 / ANSI — standard Excel Brazil export) if invalid UTF-8 bytes are detected.
+ * Preserves all Portuguese accents (á, à, â, ã, é, ê, í, ó, ô, õ, ú, ç).
+ */
+export function decodeCsvBuffer(input: ArrayBuffer | Uint8Array): string {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  // UTF-8 BOM
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+  const utf8 = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  if (utf8.includes("\uFFFD")) {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+  return utf8;
+}
+
+/**
  * RFC-4180 compliant CSV line splitter supporting comma or semicolon delimiters.
  */
 export function parseCsvRows(text: string): string[][] {
@@ -222,44 +240,102 @@ function normalizeFinancialType(
  * 12: dt importação
  * 13: usuario importação
  */
+function stripAccents(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export function parseClientsImportCsv(csvText: string): ParsedClientRow[] {
   const rows = parseCsvRows(csvText);
   if (rows.length === 0) return [];
 
-  const firstLower = rows[0]!.join(" ").toLowerCase();
+  const headerNorm = rows[0]!.map(stripAccents);
+  const firstJoined = headerNorm.join(" ");
   const hasHeader =
-    firstLower.includes("nome") ||
-    firstLower.includes("cód") ||
-    firstLower.includes("cod") ||
-    firstLower.includes("cpf");
+    firstJoined.includes("nome") ||
+    firstJoined.includes("cod") ||
+    firstJoined.includes("cpf");
   const startIdx = hasHeader ? 1 : 0;
+
+  let idxCode = 0;
+  let idxName = 1;
+  let idxCpf = 2;
+  let idxPhone = 3;
+  let idxWhats = 4;
+  let idxBirth = 5;
+  let idxEmail = 6;
+  let idxOrigin = 7;
+  let idxTags = 8;
+  let idxStatus = 9;
+  let idxAddress = 10;
+  let idxNotes = 11;
+  let idxImportDate = 12;
+  let idxImportUser = 13;
+
+  if (hasHeader) {
+    const findCol = (pred: (h: string) => boolean, fallback: number) => {
+      const idx = headerNorm.findIndex(pred);
+      return idx >= 0 ? idx : fallback;
+    };
+    idxCode = findCol((h) => h.includes("cod"), -1);
+    idxName = findCol((h) => h.includes("nome") && !h.includes("usuario"), 1);
+    idxCpf = findCol((h) => h.includes("cpf") || h.includes("cnpj"), -1);
+    idxPhone = findCol((h) => h.includes("tel") || h.includes("fone"), -1);
+    idxWhats = findCol((h) => h.includes("whats"), -1);
+    idxBirth = findCol((h) => h.includes("nasc"), -1);
+    idxEmail = findCol((h) => h.includes("email") || h.includes("e-mail"), -1);
+    idxOrigin = findCol((h) => h.includes("origem"), -1);
+    idxTags = findCol((h) => h.includes("tag"), -1);
+    idxStatus = findCol((h) => h.includes("status") || h.includes("situa"), -1);
+    idxAddress = findCol((h) => h.includes("endere"), -1);
+    idxNotes = findCol((h) => h.includes("obs") || h.includes("nota"), -1);
+    idxImportDate = findCol(
+      (h) =>
+        (h.includes("dt") || h.includes("data")) &&
+        (h.includes("import") || h.includes("cadastr")),
+      -1
+    );
+    idxImportUser = findCol(
+      (h) =>
+        h.includes("usuario") ||
+        h.includes("user") ||
+        (h.includes("import") && !h.includes("dt") && !h.includes("data")),
+      -1
+    );
+  }
+
+  const getCol = (cols: string[], idx: number) =>
+    idx >= 0 ? (cols[idx] ?? "").trim() : "";
 
   const seenEmails = new Set<string>();
   const result: ParsedClientRow[] = [];
 
   for (let i = startIdx; i < rows.length; i++) {
     const cols = rows[i]!;
-    const clientCode = (cols[0] ?? "").trim();
-    const name = (cols[1] ?? "").trim();
-    const cpf = (cols[2] ?? "").trim();
-    const phone = (cols[3] ?? "").trim();
-    const whatsapp = (cols[4] ?? "").trim() || phone;
-    const birthDateRaw = (cols[5] ?? "").trim();
+    const clientCode = getCol(cols, idxCode);
+    const name = getCol(cols, idxName);
+    const cpf = getCol(cols, idxCpf);
+    const phone = getCol(cols, idxPhone);
+    const whatsapp = getCol(cols, idxWhats) || phone;
+    const birthDateRaw = getCol(cols, idxBirth);
     const birthDate = normalizeDateToIso(birthDateRaw);
-    const email = (cols[6] ?? "").trim().toLowerCase();
-    const origin = (cols[7] ?? "").trim();
-    const tagsRaw = (cols[8] ?? "").trim();
+    const email = getCol(cols, idxEmail).toLowerCase();
+    const origin = getCol(cols, idxOrigin);
+    const tagsRaw = getCol(cols, idxTags);
     const tags = tagsRaw
       ? tagsRaw
           .split(/[|;,]/)
           .map((t) => t.trim())
           .filter(Boolean)
       : [];
-    const status = normalizeClientStatus(cols[9] ?? "active");
-    const address = (cols[10] ?? "").trim();
-    const notes = (cols[11] ?? "").trim();
-    const importedAtRaw = (cols[12] ?? "").trim();
-    const importedByRaw = (cols[13] ?? "").trim();
+    const status = normalizeClientStatus(getCol(cols, idxStatus) || "active");
+    const address = getCol(cols, idxAddress);
+    const notes = getCol(cols, idxNotes);
+    const importedAtRaw = getCol(cols, idxImportDate);
+    const importedByRaw = getCol(cols, idxImportUser);
 
     let error: string | undefined;
     if (name.length < 2) {

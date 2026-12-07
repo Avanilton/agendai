@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Pencil, Plus, Trash2, Truck } from "lucide-react";
+import { Loader2, Pencil, Plus, Search, Trash2, Truck } from "lucide-react";
 import { toast } from "sonner";
 import {
   createSupplierAction,
@@ -15,6 +15,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+
+const PAGE_SIZE = 10;
 
 export interface SupplierRow {
   id: string;
@@ -49,10 +52,37 @@ export function SuppliersManager({
   canWrite,
 }: SuppliersManagerProps) {
   const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+
+  const filteredSuppliers = useMemo(() => {
+    const q = search
+      .trim()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (!q) return initialSuppliers;
+    return initialSuppliers.filter((sup) => {
+      const hay = [sup.name, sup.document, sup.contactName, sup.phone, sup.email]
+        .filter(Boolean)
+        .join(" ")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [initialSuppliers, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredSuppliers.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedSuppliers = useMemo(
+    () => filteredSuppliers.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredSuppliers, safePage]
+  );
 
   function openCreate() {
     setEditingId(null);
@@ -106,7 +136,19 @@ export function SuppliersManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Buscar fornecedor por nome, CNPJ ou contato..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="pl-9"
+          />
+        </div>
         {canWrite && (
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
@@ -115,7 +157,7 @@ export function SuppliersManager({
         )}
       </div>
 
-      {initialSuppliers.length === 0 ? (
+      {filteredSuppliers.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center py-12 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF2FF] text-[#2563EB]">
@@ -136,8 +178,9 @@ export function SuppliersManager({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {initialSuppliers.map((sup) => (
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {paginatedSuppliers.map((sup) => (
             <Card key={sup.id}>
               <CardContent className="p-5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
@@ -171,8 +214,16 @@ export function SuppliersManager({
                 )}
               </CardContent>
             </Card>
-          ))}
-        </div>
+            ))}
+          </div>
+
+          <PaginationBar
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            totalItems={filteredSuppliers.length}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       <Modal

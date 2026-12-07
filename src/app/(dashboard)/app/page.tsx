@@ -9,14 +9,12 @@ import {
   Calendar,
   FileHeart,
   Layers,
-  Lock,
   MessageCircle,
   Package,
   Percent,
   QrCode,
   Scissors,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   Truck,
   Users,
@@ -27,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -178,61 +175,6 @@ export default async function DashboardHomePage() {
             Configurações
           </Link>
         </Button>
-      </div>
-
-      {/* Status Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Organização Ativa</CardDescription>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <Building2 className="h-5 w-5 text-[#2563EB]" />
-              {ctx.organizationName}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-[#64748B]">
-              Fuso horário: <strong className="text-[#142B4F]">{ctx.organizationTimezone}</strong>
-            </p>
-            <p className="mt-1 text-xs text-[#64748B]">
-              Status:{" "}
-              <span className="font-semibold capitalize text-emerald-700">
-                {ctx.organizationStatus}
-              </span>
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Perfil e Permissões (RBAC)</CardDescription>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <Lock className="h-5 w-5 text-[#FF914D]" />
-              {ctx.roleName}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-[#64748B]">
-              <strong className="text-[#142B4F]">{ctx.permissions.size}</strong>{" "}
-              permissões granulares ativas validadas no backend.
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Isolamento e LGPD</CardDescription>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <ShieldCheck className="h-5 w-5 text-emerald-600" />
-              Protegido
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-[#64748B]">
-              Contexto multi-tenant validado server-side e trilha de auditoria ativa.
-            </p>
-          </CardContent>
-        </Card>
       </div>
 
       {/* Quick Access to Active Cadastros */}

@@ -27,7 +27,10 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { ImportClientsModal } from "@/components/import/import-clients-modal";
+
+const PAGE_SIZE = 10;
 
 export interface ClientRow {
   id: string;
@@ -78,6 +81,7 @@ export function ClientsManager({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "blocked">("all");
   const [birthMonthOnly, setBirthMonthOnly] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -88,7 +92,12 @@ export function ClientsManager({
   const currentMonth = String(new Date().getMonth() + 1).padStart(2, "0");
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const normalize = (s: string) =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+    const q = normalize(search.trim());
     return initialClients.filter((c) => {
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
       if (birthMonthOnly && (!c.birthDate || c.birthDate.slice(5, 7) !== currentMonth)) {
@@ -96,13 +105,21 @@ export function ClientsManager({
       }
       if (!q) return true;
       return (
-        c.name.toLowerCase().includes(q) ||
-        (c.email?.toLowerCase().includes(q) ?? false) ||
+        normalize(c.name).includes(q) ||
+        (c.email ? normalize(c.email).includes(q) : false) ||
         (c.phone?.toLowerCase().includes(q) ?? false) ||
+        (c.whatsapp?.toLowerCase().includes(q) ?? false) ||
         (c.cpf?.toLowerCase().includes(q) ?? false)
       );
     });
   }, [initialClients, search, statusFilter, birthMonthOnly, currentMonth]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedClients = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
 
   function openCreate() {
     setEditingId(null);
@@ -190,14 +207,20 @@ export function ClientsManager({
             <Input
               placeholder="Buscar por nome, telefone, e-mail ou CPF..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="pl-9"
             />
           </div>
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as typeof statusFilter);
+              setPage(1);
+            }}
             className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-[#142B4F]"
             aria-label="Filtrar por status"
           >
@@ -210,7 +233,10 @@ export function ClientsManager({
           <Button
             type="button"
             variant={birthMonthOnly ? "accent" : "outline"}
-            onClick={() => setBirthMonthOnly((prev) => !prev)}
+            onClick={() => {
+              setBirthMonthOnly((prev) => !prev);
+              setPage(1);
+            }}
           >
             <Cake className="h-4 w-4" />
             Aniversariantes do mês
@@ -260,7 +286,7 @@ export function ClientsManager({
         <>
           {/* Mobile cards */}
           <div className="grid grid-cols-1 gap-3 md:hidden">
-            {filtered.map((client) => (
+            {paginatedClients.map((client) => (
               <Card
                 key={client.id}
                 onClick={() => router.push(`/app/clientes/${client.id}`)}
@@ -336,7 +362,7 @@ export function ClientsManager({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((client) => (
+                  {paginatedClients.map((client) => (
                     <tr
                       key={client.id}
                       onClick={() => router.push(`/app/clientes/${client.id}`)}
@@ -434,6 +460,13 @@ export function ClientsManager({
               </table>
             </div>
           </Card>
+
+          <PaginationBar
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            totalItems={filtered.length}
+            onPageChange={setPage}
+          />
         </>
       )}
 

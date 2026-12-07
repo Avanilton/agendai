@@ -43,7 +43,7 @@ export async function listClients(
     .from(clients)
     .where(and(...conditions))
     .orderBy(asc(clients.name))
-    .limit(200);
+    .limit(5000);
 
   if (filter?.birthMonthOnly) {
     const currentMonth = String(new Date().getMonth() + 1).padStart(2, "0");
