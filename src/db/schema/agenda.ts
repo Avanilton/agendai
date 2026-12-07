@@ -55,6 +55,12 @@ export const appointments = pgTable(
     source: appointmentSourceEnum("source").notNull().default("internal"),
     recurrenceGroupId: uuid("recurrence_group_id"),
     recurrenceRule: text("recurrence_rule"),
+    confirmationToken: text("confirmation_token"),
+    clientConfirmationStatus: text("client_confirmation_status")
+      .notNull()
+      .default("pending"),
+    clientConfirmedAt: timestamp("client_confirmed_at", { withTimezone: true }),
+    clientDeclineReason: text("client_decline_reason"),
     notes: text("notes"),
     cancellationReason: text("cancellation_reason"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, {

@@ -9,8 +9,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Loader2,
   MessageCircle,
+  MessageSquareText,
   Pencil,
   Play,
   Plus,
@@ -24,6 +26,7 @@ import {
   createAppointmentAction,
   updateAppointmentAction,
   updateAppointmentStatusAction,
+  type AppointmentConfirmationDispatch,
 } from "@/modules/agenda/actions";
 import type { AppointmentStatus } from "@/modules/agenda/conflicts";
 import type { ActiveClientSubscriptionSummary } from "@/modules/subscriptions/service";
@@ -56,6 +59,10 @@ export interface AgendaAppointmentRow {
   isOverbooking: boolean;
   recurrenceGroupId?: string | null;
   recurrenceRule?: string | null;
+  confirmationToken?: string | null;
+  clientConfirmationStatus?: "pending" | "confirmed" | "declined";
+  clientConfirmedAtIso?: string | null;
+  clientDeclineReason?: string | null;
   notes: string | null;
   services: {
     serviceId: string;
@@ -76,6 +83,7 @@ export interface AgendaBlockRow {
 }
 
 interface AgendaManagerProps {
+  initialDate: string;
   initialAppointments: AgendaAppointmentRow[];
   openFutureAppointments: AgendaAppointmentRow[];
   clientSubscriptions: Record<string, ActiveClientSubscriptionSummary>;
@@ -217,6 +225,7 @@ function formatWeekRange(dates: string[]): string {
 }
 
 export function AgendaManager({
+  initialDate,
   initialAppointments,
   openFutureAppointments,
   clientSubscriptions,
@@ -232,12 +241,16 @@ export function AgendaManager({
 }: AgendaManagerProps) {
   const router = useRouter();
   const [view, setView] = useState<"day" | "week" | "month" | "list">("day");
-  const [selectedDate, setSelectedDate] = useState(() => toLocalDateKey(new Date()));
+  const [selectedDate, setSelectedDate] = useState(
+    () => initialDate || toLocalDateKey(new Date())
+  );
   const [professionalFilter, setProfessionalFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [bottomTab, setBottomTab] = useState<"future" | "selected_week">("future");
 
   const [detailAppt, setDetailAppt] = useState<AgendaAppointmentRow | null>(null);
+  const [confirmationDispatch, setConfirmationDispatch] =
+    useState<AppointmentConfirmationDispatch | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -532,9 +545,19 @@ export function AgendaManager({
           : `${createdCount} agendamentos recorrentes criados!`
       );
     } else {
-      toast.success(editingId ? "Agendamento atualizado!" : "Agendamento criado!");
+      toast.success(
+        editingId
+          ? "Agendamento atualizado!"
+          : "Agendamento confirmado! Mensagem de confirmação pronta para envio."
+      );
     }
     setModalOpen(false);
+    const dispatch = (
+      result.data as { confirmation?: AppointmentConfirmationDispatch } | undefined
+    )?.confirmation;
+    if (!editingId && dispatch) {
+      setConfirmationDispatch(dispatch);
+    }
     router.refresh();
   }
 
@@ -577,19 +600,30 @@ export function AgendaManager({
     const meta = STATUS_META[appt.status];
     const apptDateKey = toLocalDateKey(appt.startsAtIso);
     const shouldShowDate = options?.showDate || view === "list";
+    const isDeclinedByClient = appt.clientConfirmationStatus === "declined";
+    const isConfirmedByClient = appt.clientConfirmationStatus === "confirmed";
 
     return (
       <Card
         key={appt.id}
         onClick={() => setDetailAppt(appt)}
-        className="overflow-hidden cursor-pointer transition-colors hover:border-[#2563EB]/50"
+        className={cn(
+          "overflow-hidden cursor-pointer transition-colors",
+          isDeclinedByClient
+            ? "border-red-400 bg-red-50/70 hover:border-red-500"
+            : "hover:border-[#2563EB]/50"
+        )}
       >
         <CardContent className="p-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3 min-w-0">
               <div
                 className="flex flex-col items-center justify-center rounded-xl px-3 py-2 text-white shrink-0"
-                style={{ backgroundColor: appt.professionalColor }}
+                style={{
+                  backgroundColor: isDeclinedByClient
+                    ? "#DC2626"
+                    : appt.professionalColor,
+                }}
               >
                 <span className="text-sm font-extrabold leading-none">
                   {toLocalTime(appt.startsAtIso)}
@@ -610,6 +644,21 @@ export function AgendaManager({
                   >
                     {meta.label}
                   </span>
+                  {isDeclinedByClient && (
+                    <Badge variant="destructive" className="text-[10px]">
+                      Cliente não quer a data agendada
+                    </Badge>
+                  )}
+                  {isConfirmedByClient && (
+                    <Badge variant="success" className="text-[10px]">
+                      Confirmado pela cliente
+                    </Badge>
+                  )}
+                  {!isDeclinedByClient && !isConfirmedByClient && appt.confirmationToken && (
+                    <Badge variant="outline" className="text-[10px]">
+                      Agendado sem confirmação
+                    </Badge>
+                  )}
                   {appt.isOverbooking && (
                     <Badge variant="orange" className="text-[10px]">
                       Encaixe
@@ -638,6 +687,11 @@ export function AgendaManager({
                   {formatCurrencyBRL(appt.totalPriceCents)}
                   {shouldShowDate && ` • ${formatReadableDate(apptDateKey)}`}
                 </p>
+                {isDeclinedByClient && appt.clientDeclineReason && (
+                  <p className="text-xs font-medium text-red-700">
+                    Motivo: {appt.clientDeclineReason}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1774,6 +1828,80 @@ export function AgendaManager({
         onEditAppointment={(appt) => openEdit(appt)}
         onQuickStatus={handleQuickStatus}
       />
+
+      {/* Automatic Confirmation Message & WhatsApp Dispatch Modal */}
+      <Modal
+        open={Boolean(confirmationDispatch)}
+        onClose={() => setConfirmationDispatch(null)}
+        title="Confirmação de Agendamento"
+        description={
+          confirmationDispatch?.clientPhone
+            ? `Mensagem de confirmação gerada para ${confirmationDispatch.clientName} (${confirmationDispatch.clientPhone}).`
+            : `Agendamento salvo para ${confirmationDispatch?.clientName}. Cadastre um telefone para enviar pelo WhatsApp ou SMS.`
+        }
+      >
+        {confirmationDispatch && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-[#F5F7FA] p-3.5 text-xs text-[#142B4F] whitespace-pre-wrap">
+              {confirmationDispatch.message}
+            </div>
+
+            <p className="text-[11px] text-[#64748B]">
+              O link de confirmação não é obrigatório: se a cliente não responder, o horário permanece agendado sem confirmação; se ela desmarcar pelo link, o agendamento continua visível em <strong>vermelho</strong> avisando que ela não quer esta data.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmationDispatch.whatsappUrl && (
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700"
+                  asChild
+                >
+                  <a
+                    href={confirmationDispatch.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Enviar confirmação pelo WhatsApp
+                  </a>
+                </Button>
+              )}
+
+              {confirmationDispatch.smsUrl && (
+                <Button size="sm" variant="outline" asChild>
+                  <a href={confirmationDispatch.smsUrl}>
+                    <MessageSquareText className="h-4 w-4 text-[#2563EB]" />
+                    Enviar mensagem de texto (SMS)
+                  </a>
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard?.writeText(confirmationDispatch.message);
+                  toast.success("Mensagem e link copiados!");
+                }}
+              >
+                <Copy className="h-4 w-4" />
+                Copiar mensagem e link
+              </Button>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setConfirmationDispatch(null)}
+              >
+                Fechar
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

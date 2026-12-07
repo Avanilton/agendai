@@ -382,6 +382,8 @@ export function AgendaTimeGrid({
                       const widthPct = 100 / colCount;
                       const leftPct = colIndex * widthPct;
                       const isCancelled = appt.status === "cancelled";
+                      const isDeclinedByClient =
+                        appt.clientConfirmationStatus === "declined";
 
                       return (
                         <button
@@ -392,15 +394,20 @@ export function AgendaTimeGrid({
                             onAppointmentClick(appt);
                           }}
                           className={cn(
-                            "absolute z-10 overflow-hidden rounded-md border border-white/30 px-1 py-0.5 text-left text-white shadow-xs transition-transform hover:z-20 hover:brightness-105 cursor-pointer sm:rounded-lg sm:px-1.5 sm:py-1",
-                            isCancelled && "opacity-55 line-through"
+                            "absolute z-10 overflow-hidden rounded-md border px-1 py-0.5 text-left text-white shadow-xs transition-transform hover:z-20 hover:brightness-105 cursor-pointer sm:rounded-lg sm:px-1.5 sm:py-1",
+                            isDeclinedByClient
+                              ? "border-red-200 ring-2 ring-red-400/70"
+                              : "border-white/30",
+                            isCancelled && !isDeclinedByClient && "opacity-55 line-through"
                           )}
                           style={{
                             top: `${topPx + 1}px`,
                             height: `${heightPx}px`,
                             left: `calc(${leftPct}% + 1px)`,
                             width: `calc(${widthPct}% - 2px)`,
-                            backgroundColor: appt.professionalColor || "#2563EB",
+                            backgroundColor: isDeclinedByClient
+                              ? "#DC2626"
+                              : appt.professionalColor || "#2563EB",
                           }}
                         >
                           <p className="truncate text-[9px] font-semibold leading-tight opacity-95 sm:text-[10px]">
@@ -412,11 +419,17 @@ export function AgendaTimeGrid({
                           <p className="truncate text-[10px] font-bold leading-tight sm:text-[11px]">
                             {appt.clientName}
                           </p>
-                          {heightPx >= 42 && (
-                            <p className="truncate text-[9px] leading-tight opacity-90 sm:text-[10px]">
-                              {appt.services.map((s) => s.serviceName).join(", ") ||
-                                appt.professionalName}
+                          {isDeclinedByClient ? (
+                            <p className="truncate text-[9px] font-extrabold leading-tight text-red-100 sm:text-[10px]">
+                              ⚠ Não quer esta data
                             </p>
+                          ) : (
+                            heightPx >= 42 && (
+                              <p className="truncate text-[9px] leading-tight opacity-90 sm:text-[10px]">
+                                {appt.services.map((s) => s.serviceName).join(", ") ||
+                                  appt.professionalName}
+                              </p>
+                            )
                           )}
                         </button>
                       );

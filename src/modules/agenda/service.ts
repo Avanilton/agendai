@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { and, asc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -5,12 +6,20 @@ import {
   appointmentServices,
   availabilityRules,
   clients,
+  communicationLogs,
+  messageTemplates,
+  organizations,
   professionals,
   scheduleBlocks,
   services,
 } from "@/db/schema";
 import { assertTenantOwnership } from "@/lib/tenant/context";
 import { logAudit } from "@/lib/security/audit";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_MESSAGE_TEMPLATES,
+  renderTemplate,
+} from "@/modules/communications/templates";
 import {
   calculateAppointmentTotals,
   detectScheduleConflict,
@@ -64,6 +73,10 @@ export async function listAppointmentsInRange(params: {
       source: appointments.source,
       recurrenceGroupId: appointments.recurrenceGroupId,
       recurrenceRule: appointments.recurrenceRule,
+      confirmationToken: appointments.confirmationToken,
+      clientConfirmationStatus: appointments.clientConfirmationStatus,
+      clientConfirmedAt: appointments.clientConfirmedAt,
+      clientDeclineReason: appointments.clientDeclineReason,
       notes: appointments.notes,
       cancellationReason: appointments.cancellationReason,
     })
@@ -127,6 +140,15 @@ export async function listAppointmentsInRange(params: {
     source: row.source,
     recurrenceGroupId: row.recurrenceGroupId,
     recurrenceRule: row.recurrenceRule,
+    confirmationToken: row.confirmationToken,
+    clientConfirmationStatus: (row.clientConfirmationStatus || "pending") as
+      | "pending"
+      | "confirmed"
+      | "declined",
+    clientConfirmedAtIso: row.clientConfirmedAt
+      ? row.clientConfirmedAt.toISOString()
+      : null,
+    clientDeclineReason: row.clientDeclineReason,
     notes: row.notes,
     cancellationReason: row.cancellationReason,
     startsAtIso: row.startsAt.toISOString(),
@@ -183,6 +205,10 @@ export async function listOpenFutureAppointments(
       source: appointments.source,
       recurrenceGroupId: appointments.recurrenceGroupId,
       recurrenceRule: appointments.recurrenceRule,
+      confirmationToken: appointments.confirmationToken,
+      clientConfirmationStatus: appointments.clientConfirmationStatus,
+      clientConfirmedAt: appointments.clientConfirmedAt,
+      clientDeclineReason: appointments.clientDeclineReason,
       notes: appointments.notes,
       cancellationReason: appointments.cancellationReason,
     })
@@ -247,6 +273,15 @@ export async function listOpenFutureAppointments(
     source: row.source,
     recurrenceGroupId: row.recurrenceGroupId,
     recurrenceRule: row.recurrenceRule,
+    confirmationToken: row.confirmationToken,
+    clientConfirmationStatus: (row.clientConfirmationStatus || "pending") as
+      | "pending"
+      | "confirmed"
+      | "declined",
+    clientConfirmedAtIso: row.clientConfirmedAt
+      ? row.clientConfirmedAt.toISOString()
+      : null,
+    clientDeclineReason: row.clientDeclineReason,
     notes: row.notes,
     cancellationReason: row.cancellationReason,
     startsAtIso: row.startsAt.toISOString(),
@@ -411,10 +446,11 @@ export async function createOrUpdateAppointment(params: {
   actorUserId: string;
   canOverbook: boolean;
   appointmentId?: string;
+  baseUrl?: string;
   input: AppointmentInput;
 }) {
   const db = getDb();
-  const { organizationId, actorUserId, canOverbook, appointmentId, input } =
+  const { organizationId, actorUserId, canOverbook, appointmentId, baseUrl, input } =
     params;
 
   if (appointmentId) {
@@ -431,14 +467,24 @@ export async function createOrUpdateAppointment(params: {
 
   // Validate cross-tenant ownership of client, professional, and services
   const [clientRow] = await db
-    .select({ id: clients.id, organizationId: clients.organizationId })
+    .select({
+      id: clients.id,
+      organizationId: clients.organizationId,
+      name: clients.name,
+      whatsapp: clients.whatsapp,
+      phone: clients.phone,
+    })
     .from(clients)
     .where(and(eq(clients.id, input.clientId), isNull(clients.deletedAt)))
     .limit(1);
   assertTenantOwnership(clientRow?.organizationId, organizationId);
 
   const [profRow] = await db
-    .select({ id: professionals.id, organizationId: professionals.organizationId })
+    .select({
+      id: professionals.id,
+      organizationId: professionals.organizationId,
+      name: professionals.name,
+    })
     .from(professionals)
     .where(
       and(eq(professionals.id, input.professionalId), isNull(professionals.deletedAt))
@@ -508,6 +554,7 @@ export async function createOrUpdateAppointment(params: {
       : null;
 
   let firstSavedId: string | undefined = appointmentId;
+  let firstConfirmationToken: string | null = null;
   let createdCount = 0;
   let skippedCount = 0;
 
@@ -614,6 +661,7 @@ export async function createOrUpdateAppointment(params: {
           )
         );
     } else {
+      const token = crypto.randomBytes(18).toString("base64url");
       const [inserted] = await db
         .insert(appointments)
         .values({
@@ -629,13 +677,18 @@ export async function createOrUpdateAppointment(params: {
           source: "internal",
           recurrenceGroupId,
           recurrenceRule,
+          confirmationToken: token,
+          clientConfirmationStatus: "pending",
           notes: input.notes || null,
           createdByUserId: actorUserId,
         })
         .returning();
 
       savedId = inserted!.id;
-      if (!firstSavedId) firstSavedId = savedId;
+      if (!firstSavedId) {
+        firstSavedId = savedId;
+        firstConfirmationToken = token;
+      }
     }
 
     await db.insert(appointmentServices).values(
@@ -668,7 +721,241 @@ export async function createOrUpdateAppointment(params: {
     },
   });
 
-  return { id: firstSavedId!, createdCount, skippedCount };
+  let confirmationPayload:
+    | {
+        appointmentId: string;
+        clientName: string;
+        clientPhone: string | null;
+        confirmationToken: string;
+        confirmationUrl: string;
+        message: string;
+        whatsappUrl: string | null;
+        smsUrl: string | null;
+        logged: boolean;
+      }
+    | undefined;
+
+  if (!appointmentId && firstSavedId && firstConfirmationToken && clientRow && profRow) {
+    const [orgRow] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+
+    const [customTpl] = await db
+      .select({ id: messageTemplates.id, body: messageTemplates.body })
+      .from(messageTemplates)
+      .where(
+        and(
+          eq(messageTemplates.organizationId, organizationId),
+          eq(messageTemplates.channel, "whatsapp"),
+          eq(messageTemplates.category, "confirmation"),
+          eq(messageTemplates.isActive, true),
+          isNull(messageTemplates.deletedAt)
+        )
+      )
+      .limit(1);
+
+    const defaultConfirmationBody =
+      DEFAULT_MESSAGE_TEMPLATES.find(
+        (t) => t.channel === "whatsapp" && t.category === "confirmation"
+      )?.body ??
+      "Olá, {{nome}}! Seu agendamento em {{empresa}} está confirmado para {{data}} às {{hora}} com {{profissional}} ({{servico}}).";
+
+    const formattedDate = input.date.split("-").reverse().join("/");
+    const renderedBase = renderTemplate(
+      customTpl?.body ?? defaultConfirmationBody,
+      {
+        nome: clientRow.name,
+        empresa: orgRow?.name ?? "Agendai",
+        data: formattedDate,
+        hora: input.startTime,
+        profissional: profRow.name,
+        servico: serviceRows.map((s) => s.name).join(", "),
+      }
+    );
+
+    const origin = (
+      baseUrl ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "https://agendai.com.br"
+    ).replace(/\/$/, "");
+    const confirmationUrl = `${origin}/confirmar-agendamento/${firstConfirmationToken}`;
+    const fullMessage = `${renderedBase}\n\nPara confirmar sua presença ou avisar caso não possa comparecer, acesse: ${confirmationUrl}`;
+
+    const clientPhone = clientRow.whatsapp || clientRow.phone || null;
+    const digits = clientPhone ? clientPhone.replace(/\D/g, "") : "";
+    const whatsappUrl = buildWhatsAppUrl(clientPhone, fullMessage);
+    const smsUrl =
+      digits.length >= 10
+        ? `sms:${digits}?body=${encodeURIComponent(fullMessage)}`
+        : null;
+
+    let logged = false;
+    if (clientPhone) {
+      await db.insert(communicationLogs).values({
+        organizationId,
+        clientId: clientRow.id,
+        appointmentId: firstSavedId,
+        templateId: customTpl?.id ?? null,
+        channel: "whatsapp",
+        category: "confirmation",
+        recipient: clientPhone,
+        subject: "Confirmação de Agendamento",
+        renderedBody: fullMessage,
+        status: "sent",
+        sentAt: new Date(),
+        createdByUserId: actorUserId,
+      });
+      logged = true;
+    }
+
+    confirmationPayload = {
+      appointmentId: firstSavedId,
+      clientName: clientRow.name,
+      clientPhone,
+      confirmationToken: firstConfirmationToken,
+      confirmationUrl,
+      message: fullMessage,
+      whatsappUrl,
+      smsUrl,
+      logged,
+    };
+  }
+
+  return {
+    id: firstSavedId!,
+    createdCount,
+    skippedCount,
+    confirmation: confirmationPayload,
+  };
+}
+
+export async function getAppointmentByConfirmationToken(token: string) {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      id: appointments.id,
+      organizationId: appointments.organizationId,
+      organizationName: organizations.name,
+      organizationPhone: organizations.phone,
+      clientName: clients.name,
+      professionalName: professionals.name,
+      startsAt: appointments.startsAt,
+      endsAt: appointments.endsAt,
+      durationMinutes: appointments.durationMinutes,
+      totalPriceCents: appointments.totalPriceCents,
+      status: appointments.status,
+      clientConfirmationStatus: appointments.clientConfirmationStatus,
+      clientConfirmedAt: appointments.clientConfirmedAt,
+      clientDeclineReason: appointments.clientDeclineReason,
+    })
+    .from(appointments)
+    .innerJoin(organizations, eq(appointments.organizationId, organizations.id))
+    .innerJoin(clients, eq(appointments.clientId, clients.id))
+    .innerJoin(professionals, eq(appointments.professionalId, professionals.id))
+    .where(
+      and(
+        eq(appointments.confirmationToken, token),
+        isNull(appointments.deletedAt)
+      )
+    )
+    .limit(1);
+
+  if (!row) return null;
+
+  const svcRows = await db
+    .select({ serviceName: appointmentServices.serviceNameSnapshot })
+    .from(appointmentServices)
+    .where(eq(appointmentServices.appointmentId, row.id))
+    .orderBy(asc(appointmentServices.sortOrder));
+
+  return {
+    id: row.id,
+    organizationName: row.organizationName,
+    organizationPhone: row.organizationPhone,
+    clientName: row.clientName,
+    professionalName: row.professionalName,
+    startsAtIso: row.startsAt.toISOString(),
+    endsAtIso: row.endsAt.toISOString(),
+    durationMinutes: row.durationMinutes,
+    totalPriceCents: row.totalPriceCents,
+    status: row.status,
+    clientConfirmationStatus: (row.clientConfirmationStatus || "pending") as
+      | "pending"
+      | "confirmed"
+      | "declined",
+    clientConfirmedAtIso: row.clientConfirmedAt
+      ? row.clientConfirmedAt.toISOString()
+      : null,
+    clientDeclineReason: row.clientDeclineReason,
+    services: svcRows.map((s) => s.serviceName),
+  };
+}
+
+export async function respondToAppointmentConfirmation(params: {
+  token: string;
+  decision: "confirmed" | "declined";
+  reason?: string;
+}) {
+  const db = getDb();
+  const [existing] = await db
+    .select({
+      id: appointments.id,
+      organizationId: appointments.organizationId,
+      status: appointments.status,
+    })
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.confirmationToken, params.token),
+        isNull(appointments.deletedAt)
+      )
+    )
+    .limit(1);
+
+  if (!existing) {
+    throw new Error("Link de confirmação inválido ou agendamento não encontrado.");
+  }
+
+  const now = new Date();
+  if (params.decision === "confirmed") {
+    await db
+      .update(appointments)
+      .set({
+        clientConfirmationStatus: "confirmed",
+        clientConfirmedAt: now,
+        clientDeclineReason: null,
+        status: existing.status === "waiting" ? "confirmed" : existing.status,
+        updatedAt: now,
+      })
+      .where(eq(appointments.id, existing.id));
+  } else {
+    // Keep appointment visible in agenda (do NOT delete or cancel out of view), mark as declined
+    await db
+      .update(appointments)
+      .set({
+        clientConfirmationStatus: "declined",
+        clientConfirmedAt: now,
+        clientDeclineReason: params.reason?.trim() || null,
+        updatedAt: now,
+      })
+      .where(eq(appointments.id, existing.id));
+  }
+
+  await logAudit({
+    organizationId: existing.organizationId,
+    actorUserId: null,
+    action:
+      params.decision === "confirmed"
+        ? "appointment.client_confirmed"
+        : "appointment.client_declined",
+    resourceType: "appointment",
+    resourceId: existing.id,
+    metadata: { decision: params.decision },
+  });
+
+  return { id: existing.id, decision: params.decision };
 }
 
 export async function updateAppointmentStatus(params: {

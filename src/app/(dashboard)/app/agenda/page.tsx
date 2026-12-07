@@ -12,6 +12,21 @@ import { listServices } from "@/modules/services/service";
 import { listActiveClientSubscriptionsMap } from "@/modules/subscriptions/service";
 import { AgendaManager } from "@/components/agenda/agenda-manager";
 
+export const dynamic = "force-dynamic";
+
+function getTodayBrazilDateKey(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+
 export default async function AgendaPage() {
   let ctx;
   try {
@@ -20,6 +35,7 @@ export default async function AgendaPage() {
     redirect("/app");
   }
 
+  const todayDateKey = getTodayBrazilDateKey();
   const now = new Date();
   const rangeStart = new Date(now.getTime() - 60 * 24 * 60 * 60_000);
   const rangeEnd = new Date(now.getTime() + 90 * 24 * 60 * 60_000);
@@ -88,6 +104,7 @@ export default async function AgendaPage() {
       </div>
 
       <AgendaManager
+        initialDate={todayDateKey}
         initialAppointments={appts}
         openFutureAppointments={openFutureAppts}
         clientSubscriptions={clientSubscriptionsMap}

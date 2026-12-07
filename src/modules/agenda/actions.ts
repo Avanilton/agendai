@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { requirePermission } from "@/lib/tenant/context";
 import { hasPermission } from "@/lib/permissions/evaluator";
 import type { ActionResult } from "@/modules/organizations/actions";
@@ -19,9 +20,28 @@ import {
   updateAppointmentStatus,
 } from "./service";
 
+export interface AppointmentConfirmationDispatch {
+  appointmentId: string;
+  clientName: string;
+  clientPhone: string | null;
+  confirmationToken: string;
+  confirmationUrl: string;
+  message: string;
+  whatsappUrl: string | null;
+  smsUrl: string | null;
+  logged: boolean;
+}
+
 export async function createAppointmentAction(
   rawInput: unknown
-): Promise<ActionResult<{ id: string; createdCount?: number; skippedCount?: number }>> {
+): Promise<
+  ActionResult<{
+    id: string;
+    createdCount?: number;
+    skippedCount?: number;
+    confirmation?: AppointmentConfirmationDispatch;
+  }>
+> {
   try {
     const ctx = await requirePermission("appointments:write");
     const parsed = appointmentInputSchema.safeParse(rawInput);
@@ -32,14 +52,21 @@ export async function createAppointmentAction(
       };
     }
 
+    const reqHeaders = await headers();
+    const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host");
+    const proto = reqHeaders.get("x-forwarded-proto") ?? "https";
+    const baseUrl = host ? `${proto}://${host}` : undefined;
+
     const result = await createOrUpdateAppointment({
       organizationId: ctx.organizationId,
       actorUserId: ctx.userId,
       canOverbook: hasPermission(ctx.permissions, "appointments:overbook"),
+      baseUrl,
       input: parsed.data,
     });
 
     revalidatePath("/app/agenda");
+    revalidatePath("/app/comunicacao");
     return { success: true, data: result };
   } catch (error) {
     return {

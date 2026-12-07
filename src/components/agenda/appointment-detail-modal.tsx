@@ -269,6 +269,23 @@ function AppointmentDetailModalInner({
         className="max-w-3xl"
       >
         <div className="space-y-4">
+          {/* CLIENT DECLINED DATE ALERT BANNER */}
+          {appointment.clientConfirmationStatus === "declined" && (
+            <div className="flex items-start gap-3 rounded-2xl border-2 border-red-400 bg-red-50 p-4 text-red-900">
+              <XCircle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
+              <div>
+                <p className="text-sm font-extrabold">
+                  A cliente informou que não quer a data agendada
+                </p>
+                <p className="mt-0.5 text-xs text-red-800">
+                  {appointment.clientDeclineReason
+                    ? `Motivo informado: "${appointment.clientDeclineReason}"`
+                    : "O horário permanece na agenda em vermelho para você entrar em contato ou reagendar."}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* BIRTHDAY CELEBRATION BANNER */}
           {birthdayInfo.isBirthday && !birthdayDismissed && (
             <div className="relative overflow-hidden rounded-2xl border-2 border-[#FF914D] bg-gradient-to-r from-[#FFF0E5] via-amber-50 to-pink-50 p-4 shadow-sm">
