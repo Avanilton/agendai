@@ -59,7 +59,11 @@ export async function POST(request: NextRequest) {
     // Commit mode
     const db = getDb();
     const existingRows = await db
-      .select({ cpf: clients.cpf, email: clients.email })
+      .select({
+        clientCode: clients.clientCode,
+        cpf: clients.cpf,
+        email: clients.email,
+      })
       .from(clients)
       .where(
         and(
@@ -68,6 +72,11 @@ export async function POST(request: NextRequest) {
         )
       );
 
+    const existingCodes = new Set(
+      existingRows
+        .map((r) => r.clientCode?.trim().toLowerCase())
+        .filter(Boolean) as string[]
+    );
     const existingCpfs = new Set(
       existingRows.map((r) => r.cpf?.trim()).filter(Boolean) as string[]
     );
@@ -83,6 +92,11 @@ export async function POST(request: NextRequest) {
     const rowsToInsert: (typeof clients.$inferInsert)[] = [];
 
     for (const row of validRows) {
+      const normalizedCode = row.clientCode.trim().toLowerCase();
+      if (normalizedCode && existingCodes.has(normalizedCode)) {
+        skippedDuplicates++;
+        continue;
+      }
       if (row.cpf && existingCpfs.has(row.cpf)) {
         skippedDuplicates++;
         continue;
@@ -120,6 +134,7 @@ export async function POST(request: NextRequest) {
         importedByName: row.importedByRaw || ctx.userName,
       });
 
+      if (normalizedCode) existingCodes.add(normalizedCode);
       if (row.cpf) existingCpfs.add(row.cpf);
       if (row.email) existingEmails.add(row.email);
       importedCount++;
