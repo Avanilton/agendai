@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Upload,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { ImportClientsModal } from "@/components/import/import-clients-modal";
 
 export interface ClientRow {
   id: string;
@@ -78,6 +80,7 @@ export function ClientsManager({
   const [birthMonthOnly, setBirthMonthOnly] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -215,10 +218,20 @@ export function ClientsManager({
         </div>
 
         {canWrite && (
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            Novo cliente
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setImportModalOpen(true)}
+            >
+              <Upload className="h-4 w-4" />
+              Importar clientes
+            </Button>
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" />
+              Novo cliente
+            </Button>
+          </div>
         )}
       </div>
 
@@ -592,6 +605,11 @@ export function ClientsManager({
           </div>
         </form>
       </Modal>
+
+      <ImportClientsModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+      />
     </div>
   );
 }

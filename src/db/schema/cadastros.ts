@@ -46,6 +46,7 @@ export const clients = pgTable(
     organizationId: uuid("organization_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
+    clientCode: text("client_code"),
     name: text("name").notNull(),
     cpf: text("cpf"),
     phone: text("phone"),
@@ -62,6 +63,11 @@ export const clients = pgTable(
       .notNull()
       .default({ whatsapp: true, email: true, sms: false }),
     lgpdConsentAt: timestamp("lgpd_consent_at", { withTimezone: true }),
+    importedAt: timestamp("imported_at", { withTimezone: true }),
+    importedByUserId: uuid("imported_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    importedByName: text("imported_by_name"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

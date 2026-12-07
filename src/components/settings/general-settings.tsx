@@ -36,6 +36,8 @@ import { UserAvatar } from "@/components/settings/user-avatar";
 import {
   IntegrationsHub,
 } from "@/components/integrations/integrations-hub";
+import { ImportClientsModal } from "@/components/import/import-clients-modal";
+import { ImportFinancialModal } from "@/components/import/import-financial-modal";
 import { PermissionsManager } from "@/components/settings/permissions-manager";
 import type { PermissionsManagementData } from "@/modules/permissions/service";
 import { Button } from "@/components/ui/button";
@@ -86,6 +88,10 @@ interface GeneralSettingsProps {
     canReadFinancial: boolean;
     canReadAppointments: boolean;
   };
+  importPermissions: {
+    canWriteClients: boolean;
+    canWriteFinancial: boolean;
+  };
   permissionsManagement: {
     enabled: boolean;
     data: PermissionsManagementData | null;
@@ -96,16 +102,23 @@ export function GeneralSettings({
   user,
   integrations,
   exportPermissions,
+  importPermissions,
   permissionsManagement,
 }: GeneralSettingsProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialTabParam = searchParams.get("tab") as SettingsTab | null;
 
+  const [importClientsOpen, setImportClientsOpen] = useState(false);
+  const [importFinancialOpen, setImportFinancialOpen] = useState(false);
+
   const canExportAny =
     exportPermissions.canReadClients ||
     exportPermissions.canReadFinancial ||
     exportPermissions.canReadAppointments;
+  const canImportAny =
+    importPermissions.canWriteClients || importPermissions.canWriteFinancial;
+  const canDataTransfer = canExportAny || canImportAny;
 
   const validTabs: SettingsTab[] = [
     "perfil",
@@ -113,7 +126,7 @@ export function GeneralSettings({
     ...(permissionsManagement.enabled ? (["permissoes"] as const) : []),
     "senha",
     ...(integrations.enabled ? (["integracoes"] as const) : []),
-    ...(canExportAny ? (["exportacao"] as const) : []),
+    ...(canDataTransfer ? (["exportacao"] as const) : []),
     "seguranca",
   ];
 
@@ -289,8 +302,8 @@ export function GeneralSettings({
     ...(integrations.enabled
       ? [{ id: "integracoes" as const, label: "Integrações (Pix/NFS-e)", icon: QrCode }]
       : []),
-    ...(canExportAny
-      ? [{ id: "exportacao" as const, label: "Exportar Dados (CSV)", icon: Download }]
+    ...(canDataTransfer
+      ? [{ id: "exportacao" as const, label: "Importar / Exportar", icon: Download }]
       : []),
     { id: "seguranca", label: "Segurança e Sessões", icon: Shield },
   ];
@@ -662,104 +675,182 @@ export function GeneralSettings({
         />
       )}
 
-      {/* TAB: EXPORTAR DADOS (CSV) */}
-      {activeTab === "exportacao" && canExportAny && (
-        <Card className="max-w-4xl">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Download className="h-5 w-5 text-[#2563EB]" />
-              Exportar Dados da Empresa (CSV)
-            </CardTitle>
-            <CardDescription>
-              Exporte todas as tabelas completas em formato CSV separado por vírgula (UTF-8, compatível com Excel e Google Sheets).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {exportPermissions.canReadClients && (
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
-                  <div>
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF2FF] text-[#2563EB]">
-                      <Users className="h-5 w-5" />
+      {/* TAB: IMPORTAR E EXPORTAR DADOS */}
+      {activeTab === "exportacao" && canDataTransfer && (
+        <div className="max-w-4xl space-y-6">
+          {canImportAny && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Upload className="h-5 w-5 text-[#2563EB]" />
+                  Importar Dados (CSV / PDF)
+                </CardTitle>
+                <CardDescription>
+                  Importe sua base de clientes (CSV) ou contas a pagar e receber (CSV ou PDF) diretamente para o Agendai.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {importPermissions.canWriteClients && (
+                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
+                      <div>
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF2FF] text-[#2563EB]">
+                          <Users className="h-5 w-5" />
+                        </div>
+                        <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
+                          Importar Clientes
+                        </h3>
+                        <p className="mt-1 text-xs text-[#64748B]">
+                          Lê o CSV na ordem do formulário (cód. cliente, nome, CPF/CNPJ, telefone, WhatsApp, nascimento, e-mail, origem, tags, status, endereço, obs, data e usuário de importação).
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setImportClientsOpen(true)}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Importar clientes (.csv)
+                      </Button>
                     </div>
-                    <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
-                      Clientes
-                    </h3>
-                    <p className="mt-1 text-xs text-[#64748B]">
-                      Nome, CPF, telefone, WhatsApp, e-mail, nascimento, tags, origem e observações.
+                  )}
+
+                  {importPermissions.canWriteFinancial && (
+                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
+                      <div>
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                          <Wallet className="h-5 w-5" />
+                        </div>
+                        <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
+                          Importar Contas a Pagar e Receber
+                        </h3>
+                        <p className="mt-1 text-xs text-[#64748B]">
+                          Importe lançamentos financeiros tanto em planilha CSV quanto em arquivo PDF com pré-visualização antes de confirmar.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setImportFinancialOpen(true)}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Importar Pagar / Receber (CSV / PDF)
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {canExportAny && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Download className="h-5 w-5 text-[#2563EB]" />
+                  Exportar Dados da Empresa (CSV)
+                </CardTitle>
+                <CardDescription>
+                  Exporte todas as tabelas completas em formato CSV separado por vírgula (UTF-8, compatível com Excel e Google Sheets).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {exportPermissions.canReadClients && (
+                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
+                      <div>
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF2FF] text-[#2563EB]">
+                          <Users className="h-5 w-5" />
+                        </div>
+                        <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
+                          Clientes
+                        </h3>
+                        <p className="mt-1 text-xs text-[#64748B]">
+                          Nome, CPF, telefone, WhatsApp, e-mail, nascimento, tags, origem e observações.
+                        </p>
+                      </div>
+                      <Button size="sm" variant="outline" asChild>
+                        <a href="/api/export?type=clients" download>
+                          <Download className="h-3.5 w-3.5" />
+                          Exportar Clientes (.csv)
+                        </a>
+                      </Button>
+                    </div>
+                  )}
+
+                  {exportPermissions.canReadFinancial && (
+                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
+                      <div>
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                          <Wallet className="h-5 w-5" />
+                        </div>
+                        <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
+                          Financeiro
+                        </h3>
+                        <p className="mt-1 text-xs text-[#64748B]">
+                          Todos os lançamentos financeiros: receitas, despesas, valores, vencimentos e pagamentos.
+                        </p>
+                      </div>
+                      <Button size="sm" variant="outline" asChild>
+                        <a href="/api/export?type=financial" download>
+                          <Download className="h-3.5 w-3.5" />
+                          Exportar Financeiro (.csv)
+                        </a>
+                      </Button>
+                    </div>
+                  )}
+
+                  {exportPermissions.canReadAppointments && (
+                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
+                      <div>
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF0E5] text-[#C2410C]">
+                          <Calendar className="h-5 w-5" />
+                        </div>
+                        <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
+                          Agendamentos em aberto
+                        </h3>
+                        <p className="mt-1 text-xs text-[#64748B]">
+                          Agendamentos aguardando, confirmados ou em atendimento com cliente, profissional e serviços.
+                        </p>
+                      </div>
+                      <Button size="sm" variant="outline" asChild>
+                        <a href="/api/export?type=open_appointments" download>
+                          <Download className="h-3.5 w-3.5" />
+                          Exportar Agendamentos (.csv)
+                        </a>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                  <div>
+                    <p className="text-sm font-bold text-[#142B4F]">
+                      Exportar pacote completo
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Baixa os arquivos CSV de clientes, financeiro e agendamentos em aberto de uma só vez.
                     </p>
                   </div>
-                  <Button size="sm" variant="outline" asChild>
-                    <a href="/api/export?type=clients" download>
-                      <Download className="h-3.5 w-3.5" />
-                      Exportar Clientes (.csv)
-                    </a>
+                  <Button type="button" onClick={triggerExportAll}>
+                    <Download className="h-4 w-4" />
+                    Exportar tudo (.csv)
                   </Button>
                 </div>
-              )}
-
-              {exportPermissions.canReadFinancial && (
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
-                  <div>
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                      <Wallet className="h-5 w-5" />
-                    </div>
-                    <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
-                      Financeiro
-                    </h3>
-                    <p className="mt-1 text-xs text-[#64748B]">
-                      Todos os lançamentos financeiros: receitas, despesas, valores, vencimentos e pagamentos.
-                    </p>
-                  </div>
-                  <Button size="sm" variant="outline" asChild>
-                    <a href="/api/export?type=financial" download>
-                      <Download className="h-3.5 w-3.5" />
-                      Exportar Financeiro (.csv)
-                    </a>
-                  </Button>
-                </div>
-              )}
-
-              {exportPermissions.canReadAppointments && (
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F5F7FA] p-4 space-y-3">
-                  <div>
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF0E5] text-[#C2410C]">
-                      <Calendar className="h-5 w-5" />
-                    </div>
-                    <h3 className="mt-3 text-sm font-bold text-[#142B4F]">
-                      Agendamentos em aberto
-                    </h3>
-                    <p className="mt-1 text-xs text-[#64748B]">
-                      Agendamentos aguardando, confirmados ou em atendimento com cliente, profissional e serviços.
-                    </p>
-                  </div>
-                  <Button size="sm" variant="outline" asChild>
-                    <a href="/api/export?type=open_appointments" download>
-                      <Download className="h-3.5 w-3.5" />
-                      Exportar Agendamentos (.csv)
-                    </a>
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <div>
-                <p className="text-sm font-bold text-[#142B4F]">
-                  Exportar pacote completo
-                </p>
-                <p className="text-xs text-[#64748B]">
-                  Baixa os arquivos CSV de clientes, financeiro e agendamentos em aberto de uma só vez.
-                </p>
-              </div>
-              <Button type="button" onClick={triggerExportAll}>
-                <Download className="h-4 w-4" />
-                Exportar tudo (.csv)
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
+
+      <ImportClientsModal
+        open={importClientsOpen}
+        onClose={() => setImportClientsOpen(false)}
+      />
+      <ImportFinancialModal
+        open={importFinancialOpen}
+        onClose={() => setImportFinancialOpen(false)}
+      />
 
       {/* TAB: PERMISSÕES E PERFIS */}
       {activeTab === "permissoes" &&

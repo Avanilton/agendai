@@ -65,6 +65,10 @@ export default async function SettingsPage() {
           canReadFinancial,
           canReadAppointments: hasPermission(ctx.permissions, "appointments:read"),
         }}
+        importPermissions={{
+          canWriteClients: hasPermission(ctx.permissions, "clients:write"),
+          canWriteFinancial: hasPermission(ctx.permissions, "financial:write"),
+        }}
         permissionsManagement={{
           enabled: canManagePermissions,
           data: permissionsData,

@@ -113,6 +113,13 @@
       "when": 1796648241227,
       "tag": "0015_odd_roulette",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796662622230,
+      "tag": "0016_red_whirlwind",
+      "breakpoints": true
     }
   ]
 }
