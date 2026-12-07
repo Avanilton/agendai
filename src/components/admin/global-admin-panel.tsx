@@ -202,7 +202,7 @@ export function GlobalAdminPanel({
 
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant={org.status === "active" ? "outline" : "default"}
                   disabled={changingPlanOrgId === org.id}
                   onClick={() => handleChangePlan(org.id)}
                 >
@@ -211,7 +211,7 @@ export function GlobalAdminPanel({
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  Trocar plano
+                  {org.status === "active" ? "Trocar plano" : "Liberar plano"}
                 </Button>
 
                 <Button

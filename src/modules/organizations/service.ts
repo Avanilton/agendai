@@ -338,11 +338,13 @@ export async function getOrganizationSubscriptionAccess(
       trialEndsAt: subscriptions.trialEndsAt,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
       createdAt: subscriptions.createdAt,
+      orgStatus: organizations.status,
       planSlug: plans.slug,
       planName: plans.name,
       priceCents: plans.priceCents,
     })
     .from(subscriptions)
+    .innerJoin(organizations, eq(subscriptions.organizationId, organizations.id))
     .innerJoin(plans, eq(subscriptions.planId, plans.id))
     .where(eq(subscriptions.organizationId, organizationId))
     .orderBy(desc(subscriptions.createdAt))
@@ -369,9 +371,11 @@ export async function getOrganizationSubscriptionAccess(
 
   const nowMs = Date.now();
 
-  if (row.status === "active") {
+  if (row.status === "active" || row.orgStatus === "active") {
     const periodExpired =
-      row.currentPeriodEnd !== null && row.currentPeriodEnd.getTime() < nowMs;
+      row.status === "active" &&
+      row.currentPeriodEnd !== null &&
+      row.currentPeriodEnd.getTime() < nowMs;
     if (!periodExpired) {
       return {
         allowed: true,

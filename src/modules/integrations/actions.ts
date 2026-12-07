@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   fiscalProfiles,
@@ -192,10 +192,31 @@ export async function adminToggleOrganizationStatusAction(
     const admin = await requirePlatformAdmin();
     const db = getDb();
 
+    const now = new Date();
+
     await db
       .update(organizations)
-      .set({ status: nextStatus, updatedAt: new Date() })
+      .set({ status: nextStatus, updatedAt: now })
       .where(eq(organizations.id, organizationId));
+
+    if (nextStatus === "active") {
+      const periodEnd = new Date(now);
+      periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+      await db
+        .update(subscriptions)
+        .set({
+          status: "active",
+          currentPeriodStart: now,
+          currentPeriodEnd: periodEnd,
+          updatedAt: now,
+        })
+        .where(eq(subscriptions.organizationId, organizationId));
+    } else if (nextStatus === "suspended") {
+      await db
+        .update(subscriptions)
+        .set({ status: "suspended", updatedAt: now })
+        .where(eq(subscriptions.organizationId, organizationId));
+    }
 
     await logAudit({
       organizationId,
@@ -206,6 +227,7 @@ export async function adminToggleOrganizationStatusAction(
     });
 
     revalidatePath("/admin");
+    revalidatePath("/app", "layout");
     return { success: true };
   } catch (error) {
     return {
@@ -244,6 +266,7 @@ export async function adminChangeOrganizationPlanAction(
       .select({ id: subscriptions.id })
       .from(subscriptions)
       .where(eq(subscriptions.organizationId, organizationId))
+      .orderBy(desc(subscriptions.createdAt))
       .limit(1);
 
     if (existingSub) {
@@ -256,7 +279,7 @@ export async function adminChangeOrganizationPlanAction(
           currentPeriodEnd: periodEnd,
           updatedAt: now,
         })
-        .where(eq(subscriptions.id, existingSub.id));
+        .where(eq(subscriptions.organizationId, organizationId));
     } else {
       await db.insert(subscriptions).values({
         organizationId,
