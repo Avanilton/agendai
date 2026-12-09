@@ -20,6 +20,7 @@ import {
   DEFAULT_MESSAGE_TEMPLATES,
   renderTemplate,
 } from "@/modules/communications/templates";
+import { computeRecurrenceDates } from "./recurrence";
 import {
   calculateAppointmentTotals,
   detectScheduleConflict,
@@ -290,156 +291,7 @@ export async function listOpenFutureAppointments(
   }));
 }
 
-function formatUtcDateKey(date: Date): string {
-  const yyyy = date.getUTCFullYear();
-  const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(date.getUTCDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-export function generateRecurrenceDates(params: {
-  startDate: string;
-  frequency: "daily" | "weekly" | "biweekly" | "monthly" | "custom";
-  endType: "until_date" | "no_end";
-  untilDate?: string;
-  customUnit?: "daily" | "weekly" | "monthly" | "yearly";
-  customDayOfWeek?: number;
-  customDayOfMonth?: number;
-  customMonth?: number;
-  customInterval?: number;
-}): string[] {
-  const {
-    startDate,
-    frequency,
-    endType,
-    untilDate,
-    customUnit = "monthly",
-    customDayOfWeek,
-    customDayOfMonth,
-    customMonth,
-    customInterval = 1,
-  } = params;
-  const maxOccurrences =
-    frequency === "custom" && customUnit === "yearly"
-      ? endType === "no_end"
-        ? 5
-        : 15
-      : endType === "no_end"
-        ? 12
-        : 52;
-
-  const [y0, m0, d0] = startDate.split("-").map(Number);
-  if (!y0 || !m0 || !d0) return [startDate];
-
-  const dates: string[] = [];
-
-  if (frequency === "custom") {
-    if (customUnit === "daily") {
-      const step = Math.max(1, customInterval);
-      for (let i = 0; i < maxOccurrences; i++) {
-        const nextDate = new Date(Date.UTC(y0, m0 - 1, d0 + i * step, 15, 0, 0));
-        const key = formatUtcDateKey(nextDate);
-        if (endType === "until_date" && untilDate && key > untilDate) break;
-        dates.push(key);
-      }
-      return dates.length > 0 ? dates : [startDate];
-    }
-
-    if (customUnit === "weekly") {
-      const baseDate = new Date(Date.UTC(y0, m0 - 1, d0, 15, 0, 0));
-      const baseDow = baseDate.getUTCDay();
-      const targetDow =
-        customDayOfWeek !== undefined ? customDayOfWeek : baseDow;
-      const offsetDays = (targetDow - baseDow + 7) % 7;
-
-      for (let i = 0; i < maxOccurrences; i++) {
-        const nextDate = new Date(
-          Date.UTC(y0, m0 - 1, d0 + offsetDays + i * 7, 15, 0, 0)
-        );
-        const key = formatUtcDateKey(nextDate);
-        if (endType === "until_date" && untilDate && key > untilDate) break;
-        dates.push(key);
-      }
-      return dates.length > 0 ? dates : [startDate];
-    }
-
-    if (customUnit === "monthly") {
-      const targetDay = Math.min(31, Math.max(1, customDayOfMonth ?? d0));
-      const startMonthOffset = targetDay < d0 ? 1 : 0;
-
-      for (let i = 0; i < maxOccurrences; i++) {
-        const totalMonth = m0 - 1 + startMonthOffset + i;
-        const targetYear = y0 + Math.floor(totalMonth / 12);
-        const normMonth = ((totalMonth % 12) + 12) % 12;
-        const lastDay = new Date(
-          Date.UTC(targetYear, normMonth + 1, 0)
-        ).getUTCDate();
-        const nextDate = new Date(
-          Date.UTC(targetYear, normMonth, Math.min(targetDay, lastDay), 15, 0, 0)
-        );
-        const key = formatUtcDateKey(nextDate);
-        if (endType === "until_date" && untilDate && key > untilDate) break;
-        dates.push(key);
-      }
-      return dates.length > 0 ? dates : [startDate];
-    }
-
-    if (customUnit === "yearly") {
-      const targetMonth = Math.min(12, Math.max(1, customMonth ?? m0));
-      const targetDay = Math.min(31, Math.max(1, customDayOfMonth ?? d0));
-      const firstYearOffset =
-        targetMonth < m0 || (targetMonth === m0 && targetDay < d0) ? 1 : 0;
-
-      for (let i = 0; i < maxOccurrences; i++) {
-        const targetYear = y0 + firstYearOffset + i;
-        const lastDay = new Date(
-          Date.UTC(targetYear, targetMonth, 0)
-        ).getUTCDate();
-        const nextDate = new Date(
-          Date.UTC(
-            targetYear,
-            targetMonth - 1,
-            Math.min(targetDay, lastDay),
-            15,
-            0,
-            0
-          )
-        );
-        const key = formatUtcDateKey(nextDate);
-        if (endType === "until_date" && untilDate && key > untilDate) break;
-        dates.push(key);
-      }
-      return dates.length > 0 ? dates : [startDate];
-    }
-  }
-
-  dates.push(startDate);
-  for (let i = 1; i < maxOccurrences; i++) {
-    let nextDate: Date;
-    if (frequency === "monthly") {
-      const targetMonth = m0 - 1 + i;
-      const targetYear = y0 + Math.floor(targetMonth / 12);
-      const normMonth = ((targetMonth % 12) + 12) % 12;
-      const lastDay = new Date(Date.UTC(targetYear, normMonth + 1, 0)).getUTCDate();
-      nextDate = new Date(
-        Date.UTC(targetYear, normMonth, Math.min(d0, lastDay), 15, 0, 0)
-      );
-    } else {
-      const stepDays =
-        frequency === "daily" ? 1 : frequency === "biweekly" ? 14 : 7;
-      nextDate = new Date(Date.UTC(y0, m0 - 1, d0 + i * stepDays, 15, 0, 0));
-    }
-
-    const key = formatUtcDateKey(nextDate);
-
-    if (endType === "until_date" && untilDate && key > untilDate) {
-      break;
-    }
-    dates.push(key);
-  }
-
-  return dates;
-}
+export const generateRecurrenceDates = computeRecurrenceDates;
 
 export async function createOrUpdateAppointment(params: {
   organizationId: string;
@@ -523,6 +375,32 @@ export async function createOrUpdateAppointment(params: {
       ? input.recurrenceCustomTime
       : input.startTime;
 
+  let extraHolidayDateKeys: string[] = [];
+  if (!appointmentId && input.recurrenceEnabled && !input.recurrenceIncludeNonBusinessDays) {
+    const holidayBlocks = await db
+      .select({ startsAt: scheduleBlocks.startsAt })
+      .from(scheduleBlocks)
+      .where(
+        and(
+          eq(scheduleBlocks.organizationId, organizationId),
+          eq(scheduleBlocks.type, "holiday"),
+          isNull(scheduleBlocks.deletedAt)
+        )
+      );
+    extraHolidayDateKeys = holidayBlocks.map((b) => {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(b.startsAt);
+      const y = parts.find((p) => p.type === "year")?.value ?? "";
+      const m = parts.find((p) => p.type === "month")?.value ?? "";
+      const d = parts.find((p) => p.type === "day")?.value ?? "";
+      return `${y}-${m}-${d}`;
+    });
+  }
+
   const occurrenceDates =
     !appointmentId && input.recurrenceEnabled
       ? generateRecurrenceDates({
@@ -530,6 +408,8 @@ export async function createOrUpdateAppointment(params: {
           frequency: input.recurrenceFrequency ?? "weekly",
           endType: input.recurrenceEndType ?? "no_end",
           untilDate: input.recurrenceUntilDate || undefined,
+          includeNonBusinessDays: input.recurrenceIncludeNonBusinessDays ?? false,
+          extraHolidayDateKeys,
           customUnit: input.recurrenceCustomUnit,
           customDayOfWeek: input.recurrenceCustomDayOfWeek,
           customDayOfMonth: input.recurrenceCustomDayOfMonth,

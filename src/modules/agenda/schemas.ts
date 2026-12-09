@@ -36,9 +36,10 @@ export const appointmentInputSchema = z.object({
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
   recurrenceEnabled: z.boolean().optional().default(false),
   recurrenceFrequency: z
-    .enum(["daily", "weekly", "biweekly", "monthly", "custom"])
+    .enum(["daily", "weekly", "biweekly", "triweekly", "monthly", "custom"])
     .optional()
     .default("weekly"),
+  recurrenceIncludeNonBusinessDays: z.boolean().optional().default(false),
   recurrenceCustomUnit: z
     .enum(["daily", "weekly", "monthly", "yearly"])
     .optional()

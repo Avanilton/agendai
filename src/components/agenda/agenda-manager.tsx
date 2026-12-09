@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Keyboard,
   Loader2,
   MessageCircle,
   MessageSquareText,
@@ -17,7 +18,9 @@ import {
   Play,
   Plus,
   Repeat,
+  Search,
   Settings2,
+  X,
   XCircle,
   AlertTriangle,
 } from "lucide-react";
@@ -29,6 +32,10 @@ import {
   type AppointmentConfirmationDispatch,
 } from "@/modules/agenda/actions";
 import type { AppointmentStatus } from "@/modules/agenda/conflicts";
+import {
+  computeRecurrenceDates,
+  type RecurrenceFrequency,
+} from "@/modules/agenda/recurrence";
 import type { ActiveClientSubscriptionSummary } from "@/modules/subscriptions/service";
 import { buildWhatsAppUrl } from "@/modules/communications/templates";
 import { formatCurrencyBRL, cn } from "@/lib/utils";
@@ -254,6 +261,9 @@ export function AgendaManager({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
+  const [timeInputMode, setTimeInputMode] = useState<"picker" | "type">("picker");
 
   const weekContainerRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
@@ -358,12 +368,8 @@ export function AgendaManager({
     allowOverbooking: false,
     notes: "",
     recurrenceEnabled: false,
-    recurrenceFrequency: "weekly" as
-      | "daily"
-      | "weekly"
-      | "biweekly"
-      | "monthly"
-      | "custom",
+    recurrenceFrequency: "weekly" as RecurrenceFrequency,
+    recurrenceIncludeNonBusinessDays: false,
     recurrenceCustomUnit: "monthly" as "daily" | "weekly" | "monthly" | "yearly",
     recurrenceCustomDayOfWeek: 4, // Quinta-feira
     recurrenceCustomDayOfMonth: 15,
@@ -425,14 +431,64 @@ export function AgendaManager({
     [selectedDate]
   );
 
+  const matchingClients = useMemo(() => {
+    const strip = (s: string) =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    const q = strip(clientSearch);
+    if (!q) return clients.slice(0, 40);
+    const qTokens = q.split(/\s+/).filter(Boolean);
+    return clients
+      .filter((c) => {
+        const normName = strip(c.name);
+        if (normName.startsWith(q)) return true;
+        if (qTokens.length > 1) {
+          const nameTokens = normName.split(/\s+/).filter(Boolean);
+          return qTokens.every((qt, idx) => nameTokens[idx]?.startsWith(qt));
+        }
+        return false;
+      })
+      .slice(0, 40);
+  }, [clients, clientSearch]);
+
+  const holidayDateKeys = useMemo(
+    () =>
+      scheduleBlocks
+        .filter((b) => b.type === "holiday")
+        .map((b) => toLocalDateKey(b.startsAtIso)),
+    [scheduleBlocks]
+  );
+
+  const recurrencePreviewDates = useMemo(() => {
+    if (!form.recurrenceEnabled || !form.date) return [];
+    return computeRecurrenceDates({
+      startDate: form.date,
+      frequency: form.recurrenceFrequency,
+      endType: form.recurrenceEndType,
+      untilDate: form.recurrenceUntilDate || undefined,
+      includeNonBusinessDays: form.recurrenceIncludeNonBusinessDays,
+      extraHolidayDateKeys: holidayDateKeys,
+      customUnit: form.recurrenceCustomUnit,
+      customDayOfWeek: form.recurrenceCustomDayOfWeek,
+      customDayOfMonth: form.recurrenceCustomDayOfMonth,
+      customMonth: form.recurrenceCustomMonth,
+      customInterval: form.recurrenceCustomInterval,
+    }).slice(1, 6);
+  }, [form, holidayDateKeys]);
+
   function openCreate(presetDate?: string, presetStartTime?: string) {
     setEditingId(null);
     const firstSvc = services[0];
     const targetDate = presetDate || selectedDate;
     const targetTime = presetStartTime || "09:00";
     const parsedTarget = new Date(`${targetDate}T12:00:00-03:00`);
+    setClientSearch("");
+    setClientDropdownOpen(false);
     setForm({
-      clientId: clients[0]?.id ?? "",
+      clientId: "",
       professionalId:
         professionalFilter !== "all"
           ? professionalFilter
@@ -447,6 +503,7 @@ export function AgendaManager({
       notes: "",
       recurrenceEnabled: false,
       recurrenceFrequency: "weekly",
+      recurrenceIncludeNonBusinessDays: false,
       recurrenceCustomUnit: "monthly",
       recurrenceCustomDayOfWeek: parsedTarget.getDay(),
       recurrenceCustomDayOfMonth: parsedTarget.getDate(),
@@ -464,6 +521,8 @@ export function AgendaManager({
     const startTime = toLocalTime(appt.startsAtIso);
     const apptDate = toLocalDateKey(appt.startsAtIso);
     const parsedAppt = new Date(`${apptDate}T12:00:00-03:00`);
+    setClientSearch(appt.clientName);
+    setClientDropdownOpen(false);
     setForm({
       clientId: appt.clientId,
       professionalId: appt.professionalId,
@@ -477,6 +536,7 @@ export function AgendaManager({
       notes: appt.notes ?? "",
       recurrenceEnabled: false,
       recurrenceFrequency: "weekly",
+      recurrenceIncludeNonBusinessDays: false,
       recurrenceCustomUnit: "monthly",
       recurrenceCustomDayOfWeek: parsedAppt.getDay(),
       recurrenceCustomDayOfMonth: parsedAppt.getDate(),
@@ -1325,22 +1385,80 @@ export function AgendaManager({
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="a-client">Cliente *</Label>
-              <select
-                id="a-client"
-                value={form.clientId}
-                onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-                className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-[#142B4F]"
-                required
-              >
-                <option value="">Selecione...</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-1.5 relative">
+              <Label htmlFor="a-client-search">Cliente *</Label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <Input
+                  id="a-client-search"
+                  autoComplete="off"
+                  placeholder="Digite as iniciais do cliente..."
+                  value={clientSearch}
+                  onFocus={() => setClientDropdownOpen(true)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClientSearch(val);
+                    setClientDropdownOpen(true);
+                    if (form.clientId) {
+                      const current = clients.find((c) => c.id === form.clientId);
+                      if (!current || current.name !== val) {
+                        setForm((prev) => ({ ...prev, clientId: "" }));
+                      }
+                    }
+                  }}
+                  className="pl-9 pr-8"
+                  required={!form.clientId}
+                />
+                {(clientSearch || form.clientId) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientSearch("");
+                      setForm((prev) => ({ ...prev, clientId: "" }));
+                      setClientDropdownOpen(true);
+                    }}
+                    className="absolute right-2 top-2 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-[#142B4F] cursor-pointer"
+                    aria-label="Limpar cliente"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {clientDropdownOpen && (
+                <div className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                  {matchingClients.length === 0 ? (
+                    <p className="px-3 py-2.5 text-xs text-[#64748B]">
+                      Nenhum cliente encontrado com as iniciais &ldquo;{clientSearch}&rdquo;.
+                    </p>
+                  ) : (
+                    matchingClients.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, clientId: c.id }));
+                          setClientSearch(c.name);
+                          setClientDropdownOpen(false);
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-[#EAF2FF] cursor-pointer",
+                          form.clientId === c.id
+                            ? "bg-[#EAF2FF]/70 font-bold text-[#2563EB]"
+                            : "text-[#142B4F]"
+                        )}
+                      >
+                        <span className="truncate">{c.name}</span>
+                        {clientSubscriptions[c.id] && (
+                          <Badge variant="default" className="ml-2 shrink-0 text-[9px]">
+                            Plano
+                          </Badge>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -1428,14 +1546,74 @@ export function AgendaManager({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="a-time">Horário *</Label>
-              <Input
-                id="a-time"
-                type="time"
-                value={form.startTime}
-                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-                required
-              />
+              <div className="flex items-center justify-between gap-1">
+                <Label htmlFor="a-time">Horário *</Label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTimeInputMode((m) => (m === "picker" ? "type" : "picker"))
+                  }
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB] hover:bg-[#EAF2FF] cursor-pointer"
+                  title={
+                    timeInputMode === "picker"
+                      ? "Alternar para digitação manual do horário"
+                      : "Alternar para seletor/rolagem de horário"
+                  }
+                >
+                  {timeInputMode === "picker" ? (
+                    <>
+                      <Keyboard className="h-3 w-3" />
+                      Digitar
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="h-3 w-3" />
+                      Seletor
+                    </>
+                  )}
+                </button>
+              </div>
+              {timeInputMode === "picker" ? (
+                <Input
+                  id="a-time"
+                  type="time"
+                  value={form.startTime}
+                  onChange={(e) =>
+                    setForm({ ...form, startTime: e.target.value })
+                  }
+                  required
+                />
+              ) : (
+                <Input
+                  id="a-time"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="09:00"
+                  maxLength={5}
+                  value={form.startTime}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                    const formatted =
+                      digits.length > 2
+                        ? `${digits.slice(0, 2)}:${digits.slice(2)}`
+                        : digits;
+                    setForm({ ...form, startTime: formatted });
+                  }}
+                  onBlur={() => {
+                    const digits = form.startTime.replace(/\D/g, "");
+                    if (digits.length === 3) {
+                      const hh = `0${digits[0]}`;
+                      const mm = digits.slice(1, 3);
+                      setForm((p) => ({ ...p, startTime: `${hh}:${mm}` }));
+                    } else if (digits.length === 4) {
+                      const hh = String(Math.min(23, Number(digits.slice(0, 2)))).padStart(2, "0");
+                      const mm = String(Math.min(59, Number(digits.slice(2, 4)))).padStart(2, "0");
+                      setForm((p) => ({ ...p, startTime: `${hh}:${mm}` }));
+                    }
+                  }}
+                  required
+                />
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="a-dur">Duração (min)</Label>
@@ -1453,13 +1631,14 @@ export function AgendaManager({
               <Label htmlFor="a-price">Valor (R$)</Label>
               <Input
                 id="a-price"
-                type="number"
-                step="0.01"
-                min="0"
-                value={form.totalPriceReais}
-                onChange={(e) =>
-                  setForm({ ...form, totalPriceReais: Number(e.target.value) })
-                }
+                type="text"
+                inputMode="numeric"
+                value={formatCurrencyBRL(Math.round(form.totalPriceReais * 100))}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, "");
+                  const cents = Number(digits || "0");
+                  setForm({ ...form, totalPriceReais: cents / 100 });
+                }}
               />
             </div>
           </div>
@@ -1533,8 +1712,9 @@ export function AgendaManager({
                         }
                         className="flex h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-[#142B4F]"
                       >
-                        <option value="weekly">Semanal</option>
-                        <option value="biweekly">Quinzenal</option>
+                        <option value="weekly">Semanal (1 semana)</option>
+                        <option value="biweekly">Duas semanas (2 semanas)</option>
+                        <option value="triweekly">Três semanas (3 semanas)</option>
                         <option value="monthly">Mensal</option>
                         <option value="daily">Diária</option>
                         <option value="custom">Livre (personalizada)</option>
@@ -1589,6 +1769,64 @@ export function AgendaManager({
                       </div>
                     )}
                   </div>
+
+                  {/* Quick Weekly Interval Pills + Business Days Flag */}
+                  {(form.recurrenceFrequency === "weekly" ||
+                    form.recurrenceFrequency === "biweekly" ||
+                    form.recurrenceFrequency === "triweekly") && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ["weekly", "1 semana"],
+                          ["biweekly", "Duas semanas"],
+                          ["triweekly", "Três semanas"],
+                        ] as const
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() =>
+                            setForm({ ...form, recurrenceFrequency: val })
+                          }
+                          className={cn(
+                            "rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                            form.recurrenceFrequency === val
+                              ? "border-[#2563EB] bg-[#2563EB] text-white"
+                              : "border-slate-200 bg-white text-[#142B4F] hover:border-[#2563EB]/50"
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-[#142B4F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.recurrenceIncludeNonBusinessDays}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          recurrenceIncludeNonBusinessDays: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>
+                      <strong>Contar dias não úteis</strong> (incluir fins de semana e feriados na contagem; desmarcado = apenas dias úteis)
+                    </span>
+                  </label>
+
+                  {recurrencePreviewDates.length > 0 && (
+                    <div className="rounded-lg bg-white px-3 py-2 text-[11px] text-[#64748B] border border-slate-200/80">
+                      <span className="font-bold text-[#142B4F]">
+                        Próximas datas calculadas:{" "}
+                      </span>
+                      {recurrencePreviewDates
+                        .map((dk) => dk.split("-").reverse().join("/"))
+                        .join(", ")}
+                    </div>
+                  )}
 
                   {/* Custom ("Livre") Recurrence Options */}
                   {form.recurrenceFrequency === "custom" && (
