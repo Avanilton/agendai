@@ -368,11 +368,11 @@ export function AgendaManager({
   const [form, setForm] = useState({
     clientId: clients[0]?.id ?? "",
     professionalId: professionals[0]?.id ?? "",
-    serviceIds: services[0] ? [services[0].id] : ([] as string[]),
+    serviceIds: [] as string[],
     date: toLocalDateKey(new Date()),
     startTime: "09:00",
-    durationMinutes: services[0]?.durationMinutes ?? 30,
-    totalPriceReais: (services[0]?.priceCents ?? 0) / 100,
+    durationMinutes: 30,
+    totalPriceReais: 0,
     status: "waiting" as AppointmentStatus,
     allowOverbooking: false,
     notes: "",
@@ -518,7 +518,6 @@ export function AgendaManager({
 
   function openCreate(presetDate?: string, presetStartTime?: string) {
     setEditingId(null);
-    const firstSvc = services[0];
     const targetDate = presetDate || selectedDate;
     const targetTime = presetStartTime || "09:00";
     const parsedTarget = new Date(`${targetDate}T12:00:00-03:00`);
@@ -533,11 +532,11 @@ export function AgendaManager({
         professionalFilter !== "all"
           ? professionalFilter
           : professionals[0]?.id ?? "",
-      serviceIds: firstSvc ? [firstSvc.id] : [],
+      serviceIds: [],
       date: targetDate,
       startTime: targetTime,
-      durationMinutes: firstSvc ? firstSvc.durationMinutes + firstSvc.bufferMinutes : 30,
-      totalPriceReais: firstSvc ? firstSvc.priceCents / 100 : 0,
+      durationMinutes: 30,
+      totalPriceReais: 0,
       status: "waiting",
       allowOverbooking: false,
       notes: "",
