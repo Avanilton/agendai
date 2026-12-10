@@ -105,6 +105,11 @@ interface AgendaManagerProps {
     durationMinutes: number;
     bufferMinutes: number;
   }[];
+  products?: {
+    id: string;
+    name: string;
+    priceCents: number;
+  }[];
   canWrite: boolean;
   canDelete: boolean;
   canOverbook: boolean;
@@ -241,6 +246,7 @@ export function AgendaManager({
   clients,
   professionals,
   services,
+  products = [],
   canWrite,
   canDelete,
   canOverbook,
@@ -263,6 +269,9 @@ export function AgendaManager({
   const [saving, setSaving] = useState(false);
   const [clientSearch, setClientSearch] = useState("");
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogDropdownOpen, setCatalogDropdownOpen] = useState(false);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [timeInputMode, setTimeInputMode] = useState<"picker" | "type">("picker");
 
   const weekContainerRef = useRef<HTMLDivElement | null>(null);
@@ -454,6 +463,34 @@ export function AgendaManager({
       .slice(0, 40);
   }, [clients, clientSearch]);
 
+  const matchingCatalogItems = useMemo(() => {
+    const strip = (s: string) =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    const q = strip(catalogSearch);
+    const allItems = [
+      ...services.map((s) => ({
+        kind: "service" as const,
+        id: s.id,
+        name: s.name,
+        priceCents: s.priceCents,
+        durationMinutes: s.durationMinutes,
+      })),
+      ...products.map((p) => ({
+        kind: "product" as const,
+        id: p.id,
+        name: p.name,
+        priceCents: p.priceCents,
+        durationMinutes: 0,
+      })),
+    ];
+    if (!q) return allItems.slice(0, 50);
+    return allItems.filter((it) => strip(it.name).includes(q)).slice(0, 50);
+  }, [services, products, catalogSearch]);
+
   const holidayDateKeys = useMemo(
     () =>
       scheduleBlocks
@@ -487,6 +524,9 @@ export function AgendaManager({
     const parsedTarget = new Date(`${targetDate}T12:00:00-03:00`);
     setClientSearch("");
     setClientDropdownOpen(false);
+    setCatalogSearch("");
+    setCatalogDropdownOpen(false);
+    setSelectedProductIds([]);
     setForm({
       clientId: "",
       professionalId:
@@ -523,6 +563,9 @@ export function AgendaManager({
     const parsedAppt = new Date(`${apptDate}T12:00:00-03:00`);
     setClientSearch(appt.clientName);
     setClientDropdownOpen(false);
+    setCatalogSearch("");
+    setCatalogDropdownOpen(false);
+    setSelectedProductIds([]);
     setForm({
       clientId: appt.clientId,
       professionalId: appt.professionalId,
@@ -556,19 +599,42 @@ export function AgendaManager({
         : [...prev.serviceIds, serviceId];
 
       const selectedServices = services.filter((s) => nextIds.includes(s.id));
+      const selectedProds = products.filter((p) =>
+        selectedProductIds.includes(p.id)
+      );
       const totalDuration = selectedServices.reduce(
         (acc, s) => acc + s.durationMinutes + s.bufferMinutes,
         0
       );
-      const totalPriceCents = selectedServices.reduce(
-        (acc, s) => acc + s.priceCents,
-        0
-      );
+      const totalPriceCents =
+        selectedServices.reduce((acc, s) => acc + s.priceCents, 0) +
+        selectedProds.reduce((acc, p) => acc + p.priceCents, 0);
 
       return {
         ...prev,
         serviceIds: nextIds,
         durationMinutes: totalDuration > 0 ? totalDuration : prev.durationMinutes,
+        totalPriceReais: totalPriceCents / 100,
+      };
+    });
+  }
+
+  function toggleProduct(productId: string) {
+    const nextProdIds = selectedProductIds.includes(productId)
+      ? selectedProductIds.filter((id) => id !== productId)
+      : [...selectedProductIds, productId];
+    setSelectedProductIds(nextProdIds);
+
+    setForm((prev) => {
+      const selectedServices = services.filter((s) =>
+        prev.serviceIds.includes(s.id)
+      );
+      const selectedProds = products.filter((p) => nextProdIds.includes(p.id));
+      const totalPriceCents =
+        selectedServices.reduce((acc, s) => acc + s.priceCents, 0) +
+        selectedProds.reduce((acc, p) => acc + p.priceCents, 0);
+      return {
+        ...prev,
         totalPriceReais: totalPriceCents / 100,
       };
     });
@@ -586,9 +652,21 @@ export function AgendaManager({
     }
 
     setSaving(true);
+    const chosenProducts = products.filter((p) =>
+      selectedProductIds.includes(p.id)
+    );
+    const productsNote =
+      chosenProducts.length > 0
+        ? `Produtos: ${chosenProducts.map((p) => p.name).join(", ")}`
+        : "";
+    const mergedNotes = [form.notes.trim(), productsNote]
+      .filter(Boolean)
+      .join(" | ");
+    const payload = { ...form, notes: mergedNotes };
+
     const result = editingId
-      ? await updateAppointmentAction(editingId, form)
-      : await createAppointmentAction(form);
+      ? await updateAppointmentAction(editingId, payload)
+      : await createAppointmentAction(payload);
     setSaving(false);
 
     if (!result.success) {
@@ -1510,28 +1588,137 @@ export function AgendaManager({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <Label>Serviços * (múltipla seleção)</Label>
-            <div className="grid max-h-36 grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-[#F5F7FA] p-3 sm:grid-cols-2">
-              {services.map((svc) => (
-                <label
-                  key={svc.id}
-                  className="flex items-center justify-between gap-2 text-xs text-[#142B4F] cursor-pointer"
+          <div className="space-y-1.5 relative">
+            <Label htmlFor="a-catalog-search">
+              Serviços e Produtos * (pesquise por nome • múltipla seleção)
+            </Label>
+
+            {/* Selected chips */}
+            {(form.serviceIds.length > 0 || selectedProductIds.length > 0) && (
+              <div className="flex flex-wrap gap-1.5 pb-1">
+                {services
+                  .filter((s) => form.serviceIds.includes(s.id))
+                  .map((svc) => (
+                    <span
+                      key={`sel-s-${svc.id}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#EAF2FF] px-2.5 py-1 text-[11px] font-semibold text-[#142B4F]"
+                    >
+                      <span>{svc.name}</span>
+                      <span className="text-[#2563EB]">
+                        ({formatCurrencyBRL(svc.priceCents)})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleService(svc.id)}
+                        className="ml-0.5 rounded-full p-0.5 text-slate-500 hover:bg-white hover:text-red-600 cursor-pointer"
+                        aria-label={`Remover ${svc.name}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                {products
+                  .filter((p) => selectedProductIds.includes(p.id))
+                  .map((prod) => (
+                    <span
+                      key={`sel-p-${prod.id}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#FFF0E5] px-2.5 py-1 text-[11px] font-semibold text-[#C2410C]"
+                    >
+                      <span>{prod.name}</span>
+                      <span>({formatCurrencyBRL(prod.priceCents)})</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleProduct(prod.id)}
+                        className="ml-0.5 rounded-full p-0.5 text-[#C2410C] hover:bg-white hover:text-red-600 cursor-pointer"
+                        aria-label={`Remover ${prod.name}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            )}
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                id="a-catalog-search"
+                autoComplete="off"
+                placeholder="Pesquisar serviço ou produto por nome..."
+                value={catalogSearch}
+                onFocus={() => setCatalogDropdownOpen(true)}
+                onChange={(e) => {
+                  setCatalogSearch(e.target.value);
+                  setCatalogDropdownOpen(true);
+                }}
+                className="pl-9 pr-16"
+              />
+              {catalogDropdownOpen && (
+                <button
+                  type="button"
+                  onClick={() => setCatalogDropdownOpen(false)}
+                  className="absolute right-2 top-1.5 rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold text-[#142B4F] hover:bg-slate-200 cursor-pointer"
                 >
-                  <span className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={form.serviceIds.includes(svc.id)}
-                      onChange={() => toggleService(svc.id)}
-                    />
-                    <span className="font-medium">{svc.name}</span>
-                  </span>
-                  <span className="text-[#64748B]">
-                    {svc.durationMinutes}m • {formatCurrencyBRL(svc.priceCents)}
-                  </span>
-                </label>
-              ))}
+                  Fechar
+                </button>
+              )}
             </div>
+
+            {catalogDropdownOpen && (
+              <div className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                {matchingCatalogItems.length === 0 ? (
+                  <p className="px-3 py-2.5 text-xs text-[#64748B]">
+                    Nenhum serviço ou produto encontrado.
+                  </p>
+                ) : (
+                  matchingCatalogItems.map((item) => {
+                    const isSelected =
+                      item.kind === "service"
+                        ? form.serviceIds.includes(item.id)
+                        : selectedProductIds.includes(item.id);
+                    return (
+                      <button
+                        key={`${item.kind}-${item.id}`}
+                        type="button"
+                        onClick={() =>
+                          item.kind === "service"
+                            ? toggleService(item.id)
+                            : toggleProduct(item.id)
+                        }
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#EAF2FF]/60 cursor-pointer",
+                          isSelected && "bg-[#EAF2FF]/40 font-bold"
+                        )}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            readOnly
+                            checked={isSelected}
+                            className="pointer-events-none"
+                          />
+                          <span className="truncate text-[#142B4F]">
+                            {item.name}
+                          </span>
+                          <Badge
+                            variant={item.kind === "service" ? "default" : "orange"}
+                            className="shrink-0 text-[9px]"
+                          >
+                            {item.kind === "service" ? "Serviço" : "Produto"}
+                          </Badge>
+                        </span>
+                        <span className="shrink-0 text-[#64748B]">
+                          {item.kind === "service"
+                            ? `${item.durationMinutes}m • `
+                            : ""}
+                          {formatCurrencyBRL(item.priceCents)}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -1713,7 +1900,7 @@ export function AgendaManager({
                         className="flex h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-[#142B4F]"
                       >
                         <option value="weekly">Semanal (1 semana)</option>
-                        <option value="biweekly">Duas semanas (2 semanas)</option>
+                        <option value="biweekly">Quinzenal (14 dias)</option>
                         <option value="triweekly">Três semanas (3 semanas)</option>
                         <option value="monthly">Mensal</option>
                         <option value="daily">Diária</option>
@@ -1778,7 +1965,7 @@ export function AgendaManager({
                       {(
                         [
                           ["weekly", "1 semana"],
-                          ["biweekly", "Duas semanas"],
+                          ["biweekly", "Quinzenal"],
                           ["triweekly", "Três semanas"],
                         ] as const
                       ).map(([val, label]) => (
@@ -1804,16 +1991,16 @@ export function AgendaManager({
                   <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-[#142B4F] cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={form.recurrenceIncludeNonBusinessDays}
+                      checked={!form.recurrenceIncludeNonBusinessDays}
                       onChange={(e) =>
                         setForm({
                           ...form,
-                          recurrenceIncludeNonBusinessDays: e.target.checked,
+                          recurrenceIncludeNonBusinessDays: !e.target.checked,
                         })
                       }
                     />
                     <span>
-                      <strong>Contar dias não úteis</strong> (incluir fins de semana e feriados na contagem; desmarcado = apenas dias úteis)
+                      <strong>Contar dias úteis</strong> (pula fins de semana e feriados; desmarque para contar dias corridos)
                     </span>
                   </label>
 

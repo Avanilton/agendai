@@ -218,7 +218,7 @@ export async function listOpenFutureAppointments(
     .innerJoin(professionals, eq(appointments.professionalId, professionals.id))
     .where(and(...conditions))
     .orderBy(asc(appointments.startsAt))
-    .limit(100);
+    .limit(500);
 
   if (rows.length === 0) return [];
 

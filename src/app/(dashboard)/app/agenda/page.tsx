@@ -9,6 +9,7 @@ import {
 import { listClients } from "@/modules/clients/service";
 import { listProfessionals } from "@/modules/professionals/service";
 import { listServices } from "@/modules/services/service";
+import { listProducts } from "@/modules/products/service";
 import { listActiveClientSubscriptionsMap } from "@/modules/subscriptions/service";
 import { AgendaManager } from "@/components/agenda/agenda-manager";
 
@@ -37,19 +38,20 @@ export default async function AgendaPage() {
 
   const todayDateKey = getTodayBrazilDateKey();
   const now = new Date();
-  const rangeStart = new Date(now.getTime() - 60 * 24 * 60 * 60_000);
-  const rangeEnd = new Date(now.getTime() + 90 * 24 * 60 * 60_000);
+  const rangeStart = new Date(now.getTime() - 180 * 24 * 60 * 60_000);
+  const rangeEnd = new Date(now.getTime() + 400 * 24 * 60 * 60_000);
 
   const canReadAllAgenda =
     hasPermission(ctx.permissions, "appointments:read_all") ||
     ctx.roleSlug === "owner" ||
     ctx.roleSlug === "admin";
 
-  const [profRows, clientRows, serviceRows, clientSubscriptionsMap] =
+  const [profRows, clientRows, serviceRows, productRows, clientSubscriptionsMap] =
     await Promise.all([
       listProfessionals(ctx.organizationId),
       listClients(ctx.organizationId, { status: "active" }),
       listServices(ctx.organizationId),
+      listProducts(ctx.organizationId),
       listActiveClientSubscriptionsMap(ctx.organizationId),
     ]);
 
@@ -132,6 +134,13 @@ export default async function AgendaPage() {
             priceCents: s.priceCents,
             durationMinutes: s.durationMinutes,
             bufferMinutes: s.bufferMinutes,
+          }))}
+        products={productRows
+          .filter((p) => p.status === "active")
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            priceCents: p.priceCents,
           }))}
         canWrite={hasPermission(ctx.permissions, "appointments:write")}
         canDelete={hasPermission(ctx.permissions, "appointments:delete")}

@@ -267,27 +267,26 @@ export function computeRecurrenceDates(params: {
       if (!includeNonBusinessDays) {
         nextDate = snapToNextBusinessDay(nextDate, holidaySet);
       }
+    } else if (frequency === "biweekly") {
+      // Keep Quinzenal exactly as before (+14 calendar days)
+      nextDate = addUtcDays(cursor, 14);
     } else if (includeNonBusinessDays) {
       const calendarDays =
         frequency === "daily"
           ? 1
-          : frequency === "biweekly"
-            ? 14
-            : frequency === "triweekly"
-              ? 21
-              : 7;
+          : frequency === "triweekly"
+            ? 21
+            : 7;
       nextDate = addUtcDays(cursor, calendarDays);
     } else {
       // Business days only (skipping weekends & holidays):
-      // 1 week = 5 business days, 2 weeks = 10 business days, 3 weeks = 15 business days
+      // 1 week = 5 business days, 3 weeks = 15 business days
       const businessDays =
         frequency === "daily"
           ? 1
-          : frequency === "biweekly"
-            ? 10
-            : frequency === "triweekly"
-              ? 15
-              : 5;
+          : frequency === "triweekly"
+            ? 15
+            : 5;
       nextDate = advanceBusinessDays(cursor, businessDays, holidaySet);
     }
 
