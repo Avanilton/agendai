@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -236,6 +236,32 @@ function formatWeekRange(dates: string[]): string {
   return `${startLabel} – ${endLabel}`;
 }
 
+const TIME_INPUT_MODE_STORAGE_KEY = "agendai-agenda-time-input-mode";
+const TIME_INPUT_MODE_EVENT = "agendai-agenda-time-input-mode-change";
+
+function subscribeTimeInputMode(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(TIME_INPUT_MODE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(TIME_INPUT_MODE_EVENT, callback);
+  };
+}
+
+function getTimeInputModeSnapshot(): "picker" | "type" {
+  try {
+    return localStorage.getItem(TIME_INPUT_MODE_STORAGE_KEY) === "type"
+      ? "type"
+      : "picker";
+  } catch {
+    return "picker";
+  }
+}
+
+function getTimeInputModeServerSnapshot(): "picker" | "type" {
+  return "picker";
+}
+
 export function AgendaManager({
   initialDate,
   initialAppointments,
@@ -253,7 +279,7 @@ export function AgendaManager({
   canWriteClients,
 }: AgendaManagerProps) {
   const router = useRouter();
-  const [view, setView] = useState<"day" | "week" | "month" | "list">("day");
+  const [view, setView] = useState<"day" | "week" | "month" | "list">("week");
   const [selectedDate, setSelectedDate] = useState(
     () => initialDate || toLocalDateKey(new Date())
   );
@@ -272,7 +298,22 @@ export function AgendaManager({
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogDropdownOpen, setCatalogDropdownOpen] = useState(false);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
-  const [timeInputMode, setTimeInputMode] = useState<"picker" | "type">("picker");
+  const timeInputMode = useSyncExternalStore(
+    subscribeTimeInputMode,
+    getTimeInputModeSnapshot,
+    getTimeInputModeServerSnapshot
+  );
+
+  function toggleTimeInputMode() {
+    const next: "picker" | "type" =
+      timeInputMode === "picker" ? "type" : "picker";
+    try {
+      localStorage.setItem(TIME_INPUT_MODE_STORAGE_KEY, next);
+      window.dispatchEvent(new Event(TIME_INPUT_MODE_EVENT));
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   const weekContainerRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
@@ -371,7 +412,7 @@ export function AgendaManager({
     serviceIds: [] as string[],
     date: toLocalDateKey(new Date()),
     startTime: "09:00",
-    durationMinutes: 30,
+    durationMinutes: "30",
     totalPriceReais: 0,
     status: "waiting" as AppointmentStatus,
     allowOverbooking: false,
@@ -535,7 +576,7 @@ export function AgendaManager({
       serviceIds: [],
       date: targetDate,
       startTime: targetTime,
-      durationMinutes: 30,
+      durationMinutes: "30",
       totalPriceReais: 0,
       status: "waiting",
       allowOverbooking: false,
@@ -571,7 +612,7 @@ export function AgendaManager({
       serviceIds: appt.services.map((s) => s.serviceId),
       date: apptDate,
       startTime,
-      durationMinutes: appt.durationMinutes,
+      durationMinutes: String(appt.durationMinutes),
       totalPriceReais: appt.totalPriceCents / 100,
       status: appt.status,
       allowOverbooking: appt.isOverbooking,
@@ -612,7 +653,8 @@ export function AgendaManager({
       return {
         ...prev,
         serviceIds: nextIds,
-        durationMinutes: totalDuration > 0 ? totalDuration : prev.durationMinutes,
+        durationMinutes:
+          totalDuration > 0 ? String(totalDuration) : prev.durationMinutes,
         totalPriceReais: totalPriceCents / 100,
       };
     });
@@ -661,7 +703,15 @@ export function AgendaManager({
     const mergedNotes = [form.notes.trim(), productsNote]
       .filter(Boolean)
       .join(" | ");
-    const payload = { ...form, notes: mergedNotes };
+    const parsedDuration = Number(form.durationMinutes);
+    const payload = {
+      ...form,
+      durationMinutes:
+        Number.isFinite(parsedDuration) && parsedDuration >= 5
+          ? parsedDuration
+          : undefined,
+      notes: mergedNotes,
+    };
 
     const result = editingId
       ? await updateAppointmentAction(editingId, payload)
@@ -1685,31 +1735,22 @@ export function AgendaManager({
                             : toggleProduct(item.id)
                         }
                         className={cn(
-                          "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#EAF2FF]/60 cursor-pointer",
+                          "flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors hover:bg-[#EAF2FF]/60 cursor-pointer",
                           isSelected && "bg-[#EAF2FF]/40 font-bold"
                         )}
                       >
-                        <span className="flex items-center gap-2 min-w-0">
+                        <span className="flex flex-1 items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
                             readOnly
                             checked={isSelected}
-                            className="pointer-events-none"
+                            className="pointer-events-none shrink-0"
                           />
-                          <span className="truncate text-[#142B4F]">
+                          <span className="text-[#142B4F] leading-snug break-words">
                             {item.name}
                           </span>
-                          <Badge
-                            variant={item.kind === "service" ? "default" : "orange"}
-                            className="shrink-0 text-[9px]"
-                          >
-                            {item.kind === "service" ? "Serviço" : "Produto"}
-                          </Badge>
                         </span>
-                        <span className="shrink-0 text-[#64748B]">
-                          {item.kind === "service"
-                            ? `${item.durationMinutes}m • `
-                            : ""}
+                        <span className="shrink-0 font-semibold text-[#2563EB]">
                           {formatCurrencyBRL(item.priceCents)}
                         </span>
                       </button>
@@ -1720,40 +1761,42 @@ export function AgendaManager({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="a-date">Data *</Label>
+              <div className="flex min-h-[22px] items-center">
+                <Label htmlFor="a-date">Data *</Label>
+              </div>
               <Input
                 id="a-date"
                 type="date"
                 value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
+                className="w-full"
                 required
               />
             </div>
+
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex min-h-[22px] items-center justify-between gap-2">
                 <Label htmlFor="a-time">Horário *</Label>
                 <button
                   type="button"
-                  onClick={() =>
-                    setTimeInputMode((m) => (m === "picker" ? "type" : "picker"))
-                  }
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB] hover:bg-[#EAF2FF] cursor-pointer"
+                  onClick={toggleTimeInputMode}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#2563EB] hover:bg-[#EAF2FF] cursor-pointer"
                   title={
                     timeInputMode === "picker"
-                      ? "Alternar para digitação manual do horário"
-                      : "Alternar para seletor/rolagem de horário"
+                      ? "Alternar para digitação manual do horário (salva como padrão)"
+                      : "Alternar para seletor/rolagem de horário (salva como padrão)"
                   }
                 >
                   {timeInputMode === "picker" ? (
                     <>
-                      <Keyboard className="h-3 w-3" />
+                      <Keyboard className="h-3.5 w-3.5" />
                       Digitar
                     </>
                   ) : (
                     <>
-                      <Clock className="h-3 w-3" />
+                      <Clock className="h-3.5 w-3.5" />
                       Seletor
                     </>
                   )}
@@ -1767,6 +1810,7 @@ export function AgendaManager({
                   onChange={(e) =>
                     setForm({ ...form, startTime: e.target.value })
                   }
+                  className="w-full"
                   required
                 />
               ) : (
@@ -1797,22 +1841,30 @@ export function AgendaManager({
                       setForm((p) => ({ ...p, startTime: `${hh}:${mm}` }));
                     }
                   }}
+                  className="w-full"
                   required
                 />
               )}
             </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="a-dur">Duração (min)</Label>
               <Input
                 id="a-dur"
-                type="number"
-                min="5"
+                type="text"
+                inputMode="numeric"
+                placeholder="Ex.: 30"
                 value={form.durationMinutes}
                 onChange={(e) =>
-                  setForm({ ...form, durationMinutes: Number(e.target.value) })
+                  setForm({
+                    ...form,
+                    durationMinutes: e.target.value.replace(/\D/g, ""),
+                  })
                 }
+                className="w-full"
               />
             </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="a-price">Valor (R$)</Label>
               <Input
@@ -1825,6 +1877,7 @@ export function AgendaManager({
                   const cents = Number(digits || "0");
                   setForm({ ...form, totalPriceReais: cents / 100 });
                 }}
+                className="w-full"
               />
             </div>
           </div>
