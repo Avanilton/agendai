@@ -1729,11 +1729,15 @@ export function AgendaManager({
                       <button
                         key={`${item.kind}-${item.id}`}
                         type="button"
-                        onClick={() =>
-                          item.kind === "service"
-                            ? toggleService(item.id)
-                            : toggleProduct(item.id)
-                        }
+                        onClick={() => {
+                          if (item.kind === "service") {
+                            toggleService(item.id);
+                          } else {
+                            toggleProduct(item.id);
+                          }
+                          setCatalogSearch("");
+                          setCatalogDropdownOpen(true);
+                        }}
                         className={cn(
                           "flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors hover:bg-[#EAF2FF]/60 cursor-pointer",
                           isSelected && "bg-[#EAF2FF]/40 font-bold"
