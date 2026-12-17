@@ -44,10 +44,10 @@ const EMPTY_FORM = {
   name: "",
   category: "",
   description: "",
-  priceReais: 0,
-  durationMinutes: 30,
-  bufferMinutes: 0,
-  commissionPercent: 0,
+  priceReais: "",
+  durationMinutes: "",
+  bufferMinutes: "",
+  commissionPercent: "",
   color: "#2563EB",
   status: "active" as "active" | "inactive",
   professionalIds: [] as string[],
@@ -103,10 +103,10 @@ export function ServicesManager({
       name: svc.name,
       category: svc.category ?? "",
       description: svc.description ?? "",
-      priceReais: svc.priceCents / 100,
-      durationMinutes: svc.durationMinutes,
-      bufferMinutes: svc.bufferMinutes,
-      commissionPercent: svc.commissionBps / 100,
+      priceReais: svc.priceCents > 0 ? String(svc.priceCents / 100).replace(".", ",") : "",
+      durationMinutes: svc.durationMinutes > 0 ? String(svc.durationMinutes) : "",
+      bufferMinutes: svc.bufferMinutes > 0 ? String(svc.bufferMinutes) : "",
+      commissionPercent: svc.commissionBps > 0 ? String(svc.commissionBps / 100).replace(".", ",") : "",
       color: svc.color,
       status: svc.status,
       professionalIds: svc.professionalIds,
@@ -125,10 +125,21 @@ export function ServicesManager({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const parseDecimal = (v: string) => {
+      const n = Number(v.replace(/\./g, "").replace(",", "."));
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    };
+    const payload = {
+      ...form,
+      priceReais: parseDecimal(form.priceReais),
+      durationMinutes: Math.max(5, Number(form.durationMinutes || "30")),
+      bufferMinutes: Number(form.bufferMinutes || "0"),
+      commissionPercent: parseDecimal(form.commissionPercent),
+    };
     setSaving(true);
     const result = editingId
-      ? await updateServiceAction(editingId, form)
-      : await createServiceAction(form);
+      ? await updateServiceAction(editingId, payload)
+      : await createServiceAction(payload);
     setSaving(false);
 
     if (!result.success) {
@@ -297,43 +308,64 @@ export function ServicesManager({
               <Label htmlFor="s-price">Preço (R$)</Label>
               <Input
                 id="s-price"
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex.: 80,00"
                 value={form.priceReais}
-                onChange={(e) => setForm({ ...form, priceReais: Number(e.target.value) })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    priceReais: e.target.value.replace(/[^\d.,]/g, ""),
+                  })
+                }
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="s-dur">Duração (min)</Label>
               <Input
                 id="s-dur"
-                type="number"
-                min="5"
+                type="text"
+                inputMode="numeric"
+                placeholder="Ex.: 30"
                 value={form.durationMinutes}
-                onChange={(e) => setForm({ ...form, durationMinutes: Number(e.target.value) })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    durationMinutes: e.target.value.replace(/\D/g, ""),
+                  })
+                }
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="s-buf">Intervalo (min)</Label>
               <Input
                 id="s-buf"
-                type="number"
-                min="0"
+                type="text"
+                inputMode="numeric"
+                placeholder="Ex.: 10"
                 value={form.bufferMinutes}
-                onChange={(e) => setForm({ ...form, bufferMinutes: Number(e.target.value) })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    bufferMinutes: e.target.value.replace(/\D/g, ""),
+                  })
+                }
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="s-comm">Comissão (%)</Label>
               <Input
                 id="s-comm"
-                type="number"
-                step="0.5"
-                min="0"
-                max="100"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex.: 30"
                 value={form.commissionPercent}
-                onChange={(e) => setForm({ ...form, commissionPercent: Number(e.target.value) })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    commissionPercent: e.target.value.replace(/[^\d.,]/g, ""),
+                  })
+                }
               />
             </div>
           </div>

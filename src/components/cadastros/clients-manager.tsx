@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Cake,
+  Calendar,
   Eye,
+  Keyboard,
   Loader2,
   Pencil,
   Phone,
@@ -72,6 +74,28 @@ const EMPTY_FORM = {
   lgpdConsent: true,
 };
 
+function isoToBrDate(iso: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function brToIsoDate(br: string): string {
+  const clean = br.trim();
+  if (!clean) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  const match = clean.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return "";
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function maskBrDate(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
 export function ClientsManager({
   initialClients,
   canWrite,
@@ -87,6 +111,7 @@ export function ClientsManager({
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [birthDateMode, setBirthDateMode] = useState<"type" | "calendar">("type");
   const [saving, setSaving] = useState(false);
 
   const currentMonth = String(new Date().getMonth() + 1).padStart(2, "0");
@@ -124,18 +149,20 @@ export function ClientsManager({
   function openCreate() {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setBirthDateMode("type");
     setModalOpen(true);
   }
 
   function openEdit(client: ClientRow) {
     setEditingId(client.id);
+    setBirthDateMode("type");
     setForm({
       name: client.name,
       cpf: client.cpf ?? "",
       phone: client.phone ?? "",
       whatsapp: client.whatsapp ?? "",
       email: client.email ?? "",
-      birthDate: client.birthDate ?? "",
+      birthDate: isoToBrDate(client.birthDate ?? ""),
       address: client.address ?? "",
       notes: client.notes ?? "",
       tagsText: (client.tags ?? []).join(", "),
@@ -150,6 +177,11 @@ export function ClientsManager({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const normalizedBirthDate = brToIsoDate(form.birthDate);
+    if (form.birthDate.trim() && !normalizedBirthDate) {
+      toast.error("Data de nascimento inválida. Use o formato DD/MM/AAAA.");
+      return;
+    }
     setSaving(true);
     const payload = {
       name: form.name,
@@ -157,7 +189,7 @@ export function ClientsManager({
       phone: form.phone,
       whatsapp: form.whatsapp,
       email: form.email,
-      birthDate: form.birthDate,
+      birthDate: normalizedBirthDate,
       address: form.address,
       notes: form.notes,
       tags: form.tagsText
@@ -519,13 +551,65 @@ export function ClientsManager({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="c-birth">Data de nascimento</Label>
-              <Input
-                id="c-birth"
-                type="date"
-                value={form.birthDate}
-                onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
-              />
+              <div className="flex items-center justify-between gap-1">
+                <Label htmlFor="c-birth">Data de nascimento</Label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (birthDateMode === "type") {
+                      setForm((prev) => ({
+                        ...prev,
+                        birthDate: brToIsoDate(prev.birthDate),
+                      }));
+                      setBirthDateMode("calendar");
+                    } else {
+                      setForm((prev) => ({
+                        ...prev,
+                        birthDate: isoToBrDate(prev.birthDate),
+                      }));
+                      setBirthDateMode("type");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB] hover:bg-[#EAF2FF] cursor-pointer"
+                  title={
+                    birthDateMode === "type"
+                      ? "Escolher no calendário"
+                      : "Digitar data manualmente"
+                  }
+                >
+                  {birthDateMode === "type" ? (
+                    <>
+                      <Calendar className="h-3 w-3" />
+                      Calendário
+                    </>
+                  ) : (
+                    <>
+                      <Keyboard className="h-3 w-3" />
+                      Digitar
+                    </>
+                  )}
+                </button>
+              </div>
+              {birthDateMode === "type" ? (
+                <Input
+                  id="c-birth"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="DD/MM/AAAA"
+                  maxLength={10}
+                  value={form.birthDate}
+                  onChange={(e) =>
+                    setForm({ ...form, birthDate: maskBrDate(e.target.value) })
+                  }
+                />
+              ) : (
+                <Input
+                  id="c-birth"
+                  type="date"
+                  value={form.birthDate}
+                  onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
+                />
+              )}
             </div>
           </div>
 
